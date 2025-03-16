@@ -1,0 +1,971 @@
+openapi: 3.0.9
+info:
+  title: Airbnb-like Booking API
+  version: "1.0.0"
+  description: |
+    DB-HW2-AIRBNB
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: http://localhost:8080
+    description: Reference server
+security: []
+tags:
+  - name: Users
+    description: Управление пользователями и ролями (guest/host).
+  - name: Properties
+    description: Размещение объектов жилья, поиск и фильтрация.
+  - name: Bookings
+    description: Бронирования, статусы и контроль пересечений.
+  - name: Reviews
+    description: Отзывы после завершённых бронирований.
+  - name: Payments
+    description: Опциональные платежи, связанные с бронированиями.
+paths:
+  /users:
+    post:
+      tags: [Users]
+      summary: Создать пользователя
+      operationId: createUser
+      description: |
+        Добавляет нового пользователя с ролью guest, host или обеими.
+        Уникальность email обязательна.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserCreate"
+            examples:
+              host:
+                summary: Host user
+                value:
+                  email: host@example.com
+                  fullName: Ana Host
+                  phone: "+1-555-1000"
+                  roles: ["host"]
+              guest:
+                summary: Guest user
+                value:
+                  email: guest@example.com
+                  fullName: Gary Guest
+                  phone: "+1-555-2000"
+                  roles: ["guest"]
+      responses:
+        "201":
+          description: Пользователь создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: Email уже используется
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags: [Users]
+      summary: Список пользователей
+      operationId: listUsers
+      parameters:
+        - $ref: "#/components/parameters/RoleFilter"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Коллекция пользователей
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/User"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /users/{id}:
+    get:
+      tags: [Users]
+      summary: Получить пользователя по id
+      operationId: getUser
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Пользователь найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /properties:
+    post:
+      tags: [Properties]
+      summary: Создать объект размещения
+      operationId: createProperty
+      description: |
+        Доступно только для host. Требует валидного hostId.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PropertyCreate"
+            example:
+              hostId: "b7b7d93c-5d4c-4f86-a0eb-9a99b98d0c1a"
+              title: Cozy Loft
+              description: "Loft in city center with balcony"
+              type: apartment
+              capacity: 3
+              basePrice: 120
+              currency: USD
+              address:
+                line1: "Main str. 1"
+                city: "Berlin"
+                country: "DE"
+                latitude: 52.52
+                longitude: 13.405
+              amenities: ["wifi", "kitchen", "heating"]
+      responses:
+        "201":
+          description: Объект создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Property"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Host не найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags: [Properties]
+      summary: Список объектов с базовыми фильтрами
+      operationId: listProperties
+      parameters:
+        - in: query
+          name: host_id
+          schema:
+            type: string
+            format: uuid
+          description: Вернуть объекты конкретного host.
+        - in: query
+          name: city
+          schema:
+            type: string
+          description: Фильтр по городу.
+        - in: query
+          name: type
+          schema:
+            $ref: "#/components/schemas/PropertyType"
+        - in: query
+          name: min_price
+          schema:
+            type: number
+            format: float
+            minimum: 0
+        - in: query
+          name: max_price
+          schema:
+            type: number
+            format: float
+            minimum: 0
+        - in: query
+          name: amenities
+          schema:
+            type: string
+          description: Список удобств через запятую (case-insensitive).
+        - $ref: "#/components/parameters/SortProperties"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Коллекция объектов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Property"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /properties/{id}:
+    get:
+      tags: [Properties]
+      summary: Получить объект по id
+      operationId: getProperty
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Объект найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Property"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /properties/search:
+    get:
+      tags: [Properties]
+      summary: Поиск доступных объектов
+      operationId: searchProperties
+      description: |
+        Ключевой эндпоинт для проверки производительности.
+        Возвращает только объекты, у которых нет пересечения по датам с подтверждёнными бронированиями.
+      parameters:
+        - in: query
+          name: city
+          required: true
+          schema:
+            type: string
+          description: Город поиска (обязательный).
+        - in: query
+          name: check_in
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Дата заезда, включительно.
+        - in: query
+          name: check_out
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Дата выезда (должна быть позже check_in).
+        - in: query
+          name: guests
+          schema:
+            type: integer
+            minimum: 1
+          description: Минимальная вместимость.
+        - in: query
+          name: min_price
+          schema:
+            type: number
+            format: float
+            minimum: 0
+        - in: query
+          name: max_price
+          schema:
+            type: number
+            format: float
+            minimum: 0
+        - in: query
+          name: amenities
+          schema:
+            type: string
+          description: Удобства через запятую (wifi,kitchen,...).
+        - in: query
+          name: sort
+          schema:
+            type: string
+            enum: [price_asc, price_desc, rating_desc, rating_asc]
+          description: Сортировка результатов.
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Результаты поиска
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PropertySearchResult"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /bookings:
+    post:
+      tags: [Bookings]
+      summary: Создать бронирование
+      operationId: createBooking
+      description: |
+        Даты check_in/check_out не должны пересекаться с уже подтверждёнными бронированиями по тому же property.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingCreate"
+            example:
+              propertyId: "8fa12d5a-6b06-4c14-9b03-f67bb7f9084d"
+              guestId: "b7b7d93c-5d4c-4f86-a0eb-9a99b98d0c1a"
+              checkIn: "2025-05-01"
+              checkOut: "2025-05-05"
+              totalPrice: 480
+              currency: USD
+      responses:
+        "201":
+          description: Бронирование создано
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Property или guest не найдены
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Пересечение бронирований или дубликат запроса
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags: [Bookings]
+      summary: Список бронирований
+      operationId: listBookings
+      parameters:
+        - in: query
+          name: user_id
+          schema:
+            type: string
+            format: uuid
+          description: Идентификатор пользователя.
+        - in: query
+          name: role
+          schema:
+            type: string
+            enum: [guest, host]
+          description: |
+            Интерпретация user_id: как гость или как владелец объектов.
+        - in: query
+          name: property_id
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: status
+          schema:
+            $ref: "#/components/schemas/BookingStatus"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Коллекция бронирований
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Booking"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /bookings/{id}:
+    get:
+      tags: [Bookings]
+      summary: Получить бронирование по id
+      operationId: getBooking
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Бронирование найдено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Bookings]
+      summary: Обновить статус бронирования
+      operationId: updateBookingStatus
+      description: |
+        Типовые переходы: pending -> confirmed|cancelled, confirmed -> cancelled|finished.
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: "#/components/schemas/BookingStatus"
+            example:
+              status: confirmed
+      responses:
+        "200":
+          description: Статус обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Недопустимый переход статуса или пересечение по датам при подтверждении
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /reviews:
+    post:
+      tags: [Reviews]
+      summary: Создать отзыв
+      operationId: createReview
+      description: |
+        Отзыв разрешён только для завершённого бронирования, привязанного к тому же property и guest.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewCreate"
+            example:
+              propertyId: "8fa12d5a-6b06-4c14-9b03-f67bb7f9084d"
+              bookingId: "123e4567-e89b-12d3-a456-426614174000"
+              guestId: "b7b7d93c-5d4c-4f86-a0eb-9a99b98d0c1a"
+              rating: 5
+              comment: "Great stay, friendly host!"
+      responses:
+        "201":
+          description: Отзыв создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Нет завершённого бронирования или дубликат отзыва
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags: [Reviews]
+      summary: Список отзывов
+      operationId: listReviews
+      parameters:
+        - in: query
+          name: property_id
+          schema:
+            type: string
+            format: uuid
+          description: Фильтр по объекту размещения.
+        - in: query
+          name: guest_id
+          schema:
+            type: string
+            format: uuid
+          description: Фильтр по гостю.
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Коллекция отзывов
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Review"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /payments:
+    post:
+      tags: [Payments]
+      summary: Создать платеж по бронированию
+      operationId: createPayment
+      description: Опциональный слой — может использоваться для проверки связности платежей и бронирований.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentCreate"
+            example:
+              bookingId: "123e4567-e89b-12d3-a456-426614174000"
+              amount: 480
+              currency: USD
+              method: card
+      responses:
+        "201":
+          description: Платёж создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Бронирование не найдено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Дубликат платежа или недопустимый статус бронирования
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      tags: [Payments]
+      summary: Список платежей
+      operationId: listPayments
+      parameters:
+        - in: query
+          name: booking_id
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: status
+          schema:
+            $ref: "#/components/schemas/PaymentStatus"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Коллекция платежей
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Payment"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /payments/{id}:
+    get:
+      tags: [Payments]
+      summary: Получить платёж по id
+      operationId: getPayment
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Платёж найден
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Payments]
+      summary: Обновить статус платежа
+      operationId: updatePaymentStatus
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  $ref: "#/components/schemas/PaymentStatus"
+      responses:
+        "200":
+          description: Статус обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  parameters:
+    IdPath:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Уникальный идентификатор ресурса (UUID v4).
+    Limit:
+      in: query
+      name: limit
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: Ограничение количества записей на странице.
+    Offset:
+      in: query
+      name: offset
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+      description: Смещение для пагинации.
+    RoleFilter:
+      in: query
+      name: role
+      schema:
+        type: string
+        enum: [guest, host]
+      description: Фильтр пользователей по роли.
+    SortProperties:
+      in: query
+      name: sort
+      schema:
+        type: string
+        enum: [price_asc, price_desc, rating_desc, rating_asc, created_desc]
+      description: Сортировка списка объектов.
+  responses:
+    BadRequest:
+      description: Ошибка валидации входных данных
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Ресурс не найден
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        code:
+          type: string
+          example: "validation_error"
+        message:
+          type: string
+          example: "Email is already taken"
+        details:
+          type: object
+          additionalProperties: true
+      required: [code, message]
+    PaginationMeta:
+      type: object
+      properties:
+        limit:
+          type: integer
+        offset:
+          type: integer
+        total:
+          type: integer
+      required: [limit, offset, total]
+    UserRole:
+      type: string
+      enum: [guest, host]
+    UserCreate:
+      type: object
+      required: [email, fullName, roles]
+      properties:
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+          minLength: 1
+        phone:
+          type: string
+          description: Нормализованный номер телефона.
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
+          minItems: 1
+          uniqueItems: true
+    User:
+      allOf:
+        - $ref: "#/components/schemas/UserCreate"
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+          required: [id, createdAt, updatedAt]
+    PropertyType:
+      type: string
+      enum: [apartment, house, room, studio, villa, other]
+    Address:
+      type: object
+      required: [city, country]
+      properties:
+        line1:
+          type: string
+        line2:
+          type: string
+        city:
+          type: string
+        country:
+          type: string
+          minLength: 2
+          maxLength: 2
+          description: Двухбуквенный код страны (ISO 3166-1 alpha-2).
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+    PropertyCreate:
+      type: object
+      required:
+        - hostId
+        - title
+        - type
+        - capacity
+        - basePrice
+        - currency
+        - address
+      properties:
+        hostId:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 3
+        description:
+          type: string
+        type:
+          $ref: "#/components/schemas/PropertyType"
+        capacity:
+          type: integer
+          minimum: 1
+        basePrice:
+          type: number
+          format: float
+          minimum: 0
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          example: USD
+        address:
+          $ref: "#/components/schemas/Address"
+        amenities:
+          type: array
+          items:
+            type: string
+          description: Удобства (wifi, parking, kitchen, ...).
+        maxGuests:
+          type: integer
+          minimum: 1
+        cleaningFee:
+          type: number
+          format: float
+          minimum: 0
+    Property:
+      allOf:
+        - $ref: "#/components/schemas/PropertyCreate"
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            avgRating:
+              type: number
+              format: float
+              minimum: 0
+              maximum: 5
+            reviewCount:
+              type: integer
+              minimum: 0
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+          required: [id, createdAt, updatedAt]
+    PropertySearchResult:
+      allOf:
+        - $ref: "#/components/schemas/Property"
+        - type: object
+          properties:
+            isAvailable:
+              type: boolean
+              description: Флаг доступности в указанные даты.
+          required: [isAvailable]
+    BookingStatus:
+      type: string
+      enum: [pending, confirmed, cancelled, finished]
+    BookingCreate:
+      type: object
+      required:
+        - propertyId
+        - guestId
+        - checkIn
+        - checkOut
+        - totalPrice
+        - currency
+      properties:
+        propertyId:
+          type: string
+          format: uuid
+        guestId:
+          type: string
+          format: uuid
+        checkIn:
+          type: string
+          format: date
+        checkOut:
+          type: string
+          format: date
+        totalPrice:
+          type: number
+          format: float
+          minimum: 0
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        status:
+          $ref: "#/components/schemas/BookingStatus"
+    Booking:
+      allOf:
+        - $ref: "#/components/schemas/BookingCreate"
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+          required: [id, status, createdAt, updatedAt]
+    ReviewCreate:
+      type: object
+      required:
+        - propertyId
+        - bookingId
+        - guestId
+        - rating
+      properties:
+        propertyId:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        guestId:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 1000
+    Review:
+      allOf:
+        - $ref: "#/components/schemas/ReviewCreate"
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            createdAt:
+              type: string
+              format: date-time
+          required: [id, createdAt]
+    PaymentStatus:
+      type: string
+      enum: [pending, authorized, captured, failed, refunded]
+    PaymentCreate:
+      type: object
+      required:
+        - bookingId
+        - amount
+        - currency
+      properties:
+        bookingId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          format: float
+          minimum: 0
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+        method:
+          type: string
+          example: card
+    Payment:
+      allOf:
+        - $ref: "#/components/schemas/PaymentCreate"
+        - type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            status:
+              $ref: "#/components/schemas/PaymentStatus"
+            processedAt:
+              type: string
+              format: date-time
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+          required: [id, status, createdAt, updatedAt]

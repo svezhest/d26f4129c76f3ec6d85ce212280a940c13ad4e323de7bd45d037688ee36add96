@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: booking_db
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app_db
+    # volumes:
+    #   - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    container_name: booking_app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app_db
+      DB_HOST: db
+      DB_PORT: "5432"
+      SERVER_PORT: "8080"
+
+      # Готовая строка подключения (можно использовать в приложении по желанию)
+      DATABASE_URL: postgres://app:app@db:5432/app_db
+
+      # Дополнительно при необходимости можно добавить свои переменные,
+      # например APP_ENV, LOG_LEVEL и т.п.
+      # APP_ENV: production
+
+    ports:
+      - "8080:8080"  # сервис должен слушать 8080 внутри контейнера
+    # При необходимости можно раскомментировать команду/entrypoint
+    # command: ["sh", "-c", "python -m app"]  # пример для Python
+
+# При необходимости можно добавить volume для сохранения данных БД:
+# volumes:
+#   db_data:
+#     driver: local

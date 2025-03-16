@@ -1,0 +1,12 @@
+[submodule "mhs/py"]
+	path = mhs/py
+	url = git@github.com:svezhest/python-advanced-course.git
+[submodule "mhs/algo/googletest"]
+	path = mhs/algo/googletest
+	url = https://github.com/google/googletest.git
+[submodule "mhs/course-project"]
+	path = mhs/course-project
+	url = git@github.com:svezhest/yandex-speech-api-stt-websockets.git
+[submodule "mhs/hackathon"]
+	path = mhs/hackathon
+	url = git@github.com:svezhest/vibecoded-hackathon.git
