@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paxos — визуальный симулятор (single-decree)</title>
+<style>
+  :root{
+    --bg:#0e1116; --panel:#171c24; --panel2:#1f2630; --line:#2b3442;
+    --txt:#e6edf3; --dim:#8b98a9; --acc:#4da3ff; --ok:#3fb950; --warn:#d29922;
+    --bad:#f85149; --prep:#a371f7; --acc2:#3fb950; --mono:'SF Mono',ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.5 system-ui,Segoe UI,Roboto,sans-serif}
+  h1{font-size:16px;margin:0}
+  .wrap{display:grid;grid-template-columns:560px 1fr;gap:0;height:100vh}
+  .left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .right{display:flex;flex-direction:column;min-height:0}
+  header{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header .sub{color:var(--dim);font-size:12px}
+  #stage{flex:1;position:relative;min-height:0}
+  svg{width:100%;height:100%;display:block}
+  .controls{border-top:1px solid var(--line);padding:10px 14px;background:var(--panel);display:flex;flex-direction:column;gap:10px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer;font-size:13px}
+  button:hover{border-color:var(--acc)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  button.primary{background:var(--acc);color:#06121f;border-color:var(--acc);font-weight:600}
+  button.danger{border-color:var(--bad);color:var(--bad)}
+  select,input{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:13px}
+  input[type=text]{width:90px}
+  label{color:var(--dim);font-size:12px}
+  .log{flex:1;overflow:auto;padding:10px 14px;font-family:var(--mono);font-size:12px;min-height:0}
+  .log .e{padding:2px 0;border-bottom:1px solid #1c2330;white-space:pre-wrap}
+  .log .t{color:var(--dim)}
+  .badge{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600}
+  .b-prep{background:rgba(163,113,247,.18);color:var(--prep)}
+  .b-prom{background:rgba(77,163,255,.18);color:var(--acc)}
+  .b-acc{background:rgba(210,153,34,.18);color:var(--warn)}
+  .b-accd{background:rgba(63,185,80,.18);color:var(--ok)}
+  .b-nack{background:rgba(248,81,73,.18);color:var(--bad)}
+  .b-chosen{background:var(--ok);color:#06210d}
+  .panels{display:flex;gap:8px;padding:8px 14px;border-top:1px solid var(--line);overflow-x:auto}
+  .nodecard{min-width:96px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-family:var(--mono);font-size:11px}
+  .nodecard.controlled{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+  .nodecard.dead{opacity:.35}
+  .nodecard h4{margin:0 0 4px;font:600 12px var(--mono)}
+  .nodecard .k{color:var(--dim)}
+  .speedwrap{display:flex;align-items:center;gap:6px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--dim);font-size:11px;padding:6px 14px;border-top:1px solid var(--line)}
+  .legend span b{font-weight:600}
+  .chosenbar{padding:8px 14px;font-weight:600}
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block;vertical-align:middle}
+  .hint{color:var(--dim);font-size:12px}
+  kbd{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-family:var(--mono);font-size:11px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- LEFT: visualization -->
+  <div class="left">
+    <header>
+      <h1>Paxos · single-decree</h1>
+      <span class="sub">5 узлов, каждый = Acceptor; любой может стать Proposer. Кворум = 3.</span>
+    </header>
+    <div id="stage"><svg id="svg" viewBox="0 0 560 460" preserveAspectRatio="xMidYMid meet"></svg></div>
+    <div class="chosenbar" id="chosenbar">Значение ещё не выбрано.</div>
+    <div class="legend">
+      <span><span class="dot" style="background:#a371f7"></span> <b>Prepare(n)</b> — фаза 1a</span>
+      <span><span class="dot" style="background:#4da3ff"></span> <b>Promise</b> — фаза 1b</span>
+      <span><span class="dot" style="background:#d29922"></span> <b>Accept(n,v)</b> — фаза 2a</span>
+      <span><span class="dot" style="background:#3fb950"></span> <b>Accepted</b> — фаза 2b</span>
+      <span><span class="dot" style="background:#f85149"></span> <b>NACK</b> (обещание старше)</span>
+    </div>
+    <div class="panels" id="panels"></div>
+    <div class="controls">
+      <div class="row">
+        <label>Скорость</label>
+        <div class="speedwrap">
+          <input type="range" id="speed" min="300" max="2600" value="1200" step="100" style="width:130px">
+          <span class="hint" id="speedlbl">1200 мс/шаг</span>
+        </div>
+        <button id="pause">⏸ Пауза</button>
+        <button id="reset" class="danger">⟲ Сброс</button>
+        <button id="chaos">🤖 Авто-конфликт: выкл</button>
+      </div>
+      <div class="row">
+        <label>Управляемый узел</label>
+        <select id="ctrlnode"></select>
+        <label>impose значение</label>
+        <input type="text" id="imposeval" value="X" maxlength="10">
+        <button id="propose" class="primary">▶ Запустить раунд (Prepare→Accept)</button>
+      </div>
+      <div class="row">
+        <button id="step1">1a · только Prepare</button>
+        <button id="step2" disabled>2a · Accept (после Promise)</button>
+        <label style="margin-left:8px">Узел</label>
+        <select id="failnode"></select>
+        <button id="toggle">💀 / ❤️ убить / оживить</button>
+      </div>
+      <div class="row hint">
+        Совет: запусти раунд с узла A со значением «X», затем <i>во время</i> него запусти
+        раунд с узла B со значением «Y» — увидишь, как Paxos не даёт двум значениям закрепиться.
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT: log -->
+  <div class="right">
+    <header><h1>Журнал событий</h1><span class="sub" id="counters"></span></header>
+    <div class="log" id="log"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ===========================================================================
+   Single-decree Paxos (Synod). Учебная модель.
+   Роли совмещены: каждый узел — Acceptor. Любой узел можно сделать Proposer.
+
+   Состояние Acceptor:
+     promised  — наибольший номер n, на который дано обещание (minProposal)
+     acceptedN — номер принятого предложения (или null)
+     acceptedV — принятое значение (или null)
+
+   Протокол:
+     ФАЗА 1: Proposer выбирает уникальный n, шлёт Prepare(n) всем.
+             Acceptor: если n > promised → promised=n, отвечает Promise(n, acceptedN, acceptedV).
+                       иначе → NACK.
+     Proposer ждёт Promise от большинства (кворум=3).
+             Если кто-то уже принимал значение — Proposer ОБЯЗАН взять значение
+             с наибольшим acceptedN (а не своё!). В этом вся суть safety.
+     ФАЗА 2: Proposer шлёт Accept(n, v) всем.
+             Acceptor: если n >= promised → принимает: acceptedN=n, acceptedV=v, отвечает Accepted.
+                       иначе → NACK.
+     Если Accepted от большинства → значение ВЫБРАНО (chosen).
+=========================================================================== */
+
+const N = 5;
+const QUORUM = Math.floor(N/2)+1; // 3
+const NAMES = ["A","B","C","D","E"];
+
+let speed = 1200;
+let paused = false;
+let proposalCounter = 0;      // монотонный счётчик для генерации уникальных n
+let chosenValue = null;
+let timers = [];
+
+// Состояние узлов (acceptors)
+let nodes = [];
+function initNodes(){
+  nodes = NAMES.map((nm,i)=>({
+    id:i, name:nm, alive:true,
+    promised:0, acceptedN:0, acceptedV:null
+  }));
+}
+
+/* ---------- генерация уникального номера предложения ----------
+   n = счётчик*N + proposerId — гарантирует уникальность и порядок. */
+function nextProposalNum(proposerId){
+  proposalCounter++;
+  return proposalCounter*N + proposerId;
+}
+
+/* ===================== ВИЗУАЛИЗАЦИЯ ===================== */
+const svg = document.getElementById("svg");
+const SVGNS="http://www.w3.org/2000/svg";
+const CX=280, CY=215, R=160, NR=34;
+function nodePos(i){
+  const a = -Math.PI/2 + i*2*Math.PI/N;
+  return {x:CX+R*Math.cos(a), y:CY+R*Math.sin(a)};
+}
+function el(tag,attrs){const e=document.createElementNS(SVGNS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e;}
+
+function drawStatic(){
+  svg.innerHTML="";
+  // лёгкие линии между всеми узлами
+  for(let i=0;i<N;i++)for(let j=i+1;j<N;j++){
+    const a=nodePos(i),b=nodePos(j);
+    svg.appendChild(el("line",{x1:a.x,y1:a.y,x2:b.x,y2:b.y,stroke:"#222b37","stroke-width":1}));
+  }
+  nodes.forEach((nd,i)=>{
+    const p=nodePos(i);
+    const g=el("g",{id:"node"+i});
+    const circle=el("circle",{cx:p.x,cy:p.y,r:NR,fill:"#1f2630",stroke:"#2b3442","stroke-width":2,id:"circ"+i});
+    g.appendChild(circle);
+    const nm=el("text",{x:p.x,y:p.y-6,"text-anchor":"middle",fill:"#e6edf3","font-size":16,"font-weight":700});
+    nm.textContent=nd.name; g.appendChild(nm);
+    const st=el("text",{x:p.x,y:p.y+12,"text-anchor":"middle",fill:"#8b98a9","font-size":9,id:"st"+i});
+    g.appendChild(st);
+    svg.appendChild(g);
+  });
+  refreshNodes();
+}
+
+function refreshNodes(){
+  nodes.forEach((nd,i)=>{
+    const c=document.getElementById("circ"+i);
+    const st=document.getElementById("st"+i);
+    if(!c)return;
+    if(!nd.alive){c.setAttribute("fill","#161a20");c.setAttribute("stroke","#3a2326");c.setAttribute("opacity",".4");}
+    else{c.setAttribute("opacity","1");
+      // подсветка если хранит выбранное значение
+      const holdsChosen = chosenValue!==null && nd.acceptedV===chosenValue;
+      c.setAttribute("fill", holdsChosen ? "#16331c" : "#1f2630");
+      c.setAttribute("stroke", holdsChosen ? "#3fb950" : "#2b3442");
+    }
+    st.textContent = nd.acceptedV!==null ? `n${nd.acceptedN}=${nd.acceptedV}` : `p:${nd.promised}`;
+  });
+  renderPanels();
+}
+
+// анимация летящего сообщения
+const COLORS={prepare:"#a371f7",promise:"#4da3ff",accept:"#d29922",accepted:"#3fb950",nack:"#f85149"};
+function flyMessage(from,to,kind,labelTxt){
+  return new Promise(res=>{
+    const a=nodePos(from), b=nodePos(to);
+    const dot=el("circle",{cx:a.x,cy:a.y,r:6,fill:COLORS[kind]||"#fff",stroke:"#06121f","stroke-width":1.5});
+    svg.appendChild(dot);
+    let lbl=null;
+    if(labelTxt){
+      lbl=el("text",{x:a.x,y:a.y-10,"text-anchor":"middle",fill:COLORS[kind],"font-size":10,"font-weight":700});
+      lbl.textContent=labelTxt; svg.appendChild(lbl);
+    }
+    const dur=Math.max(220, speed*0.6);
+    const t0=performance.now();
+    function frame(t){
+      let k=Math.min(1,(t-t0)/dur);
+      const x=a.x+(b.x-a.x)*k, y=a.y+(b.y-a.y)*k;
+      dot.setAttribute("cx",x);dot.setAttribute("cy",y);
+      if(lbl){lbl.setAttribute("x",x);lbl.setAttribute("y",y-10);}
+      if(k<1)requestAnimationFrame(frame);
+      else{dot.remove();if(lbl)lbl.remove();res();}
+    }
+    requestAnimationFrame(frame);
+  });
+}
+
+function renderPanels(){
+  const wrap=document.getElementById("panels");
+  wrap.innerHTML="";
+  nodes.forEach(nd=>{
+    const d=document.createElement("div");
+    d.className="nodecard"+(nd.alive?"":" dead")+(nd.id==+ctrlSel.value?" controlled":"");
+    d.innerHTML=`<h4>${nd.name} ${nd.alive?"":"💀"}</h4>
+      <div><span class="k">promised</span> ${nd.promised}</div>
+      <div><span class="k">acceptedN</span> ${nd.acceptedN||"–"}</div>
+      <div><span class="k">acceptedV</span> ${nd.acceptedV===null?"–":nd.acceptedV}</div>`;
+    wrap.appendChild(d);
+  });
+}
+
+/* ===================== ЖУРНАЛ ===================== */
+let evCount=0;
+const logEl=document.getElementById("log");
+function log(html,nodeName){
+  evCount++;
+  const div=document.createElement("div");
+  div.className="e";
+  const tag = nodeName?`<span class="t">[${nodeName}] </span>`:"";
+  div.innerHTML=`<span class="t">${String(evCount).padStart(3,"0")} </span>${tag}${html}`;
+  logEl.appendChild(div);
+  logEl.scrollTop=logEl.scrollHeight;
+  document.getElementById("counters").textContent=`событий: ${evCount} · счётчик предложений: ${proposalCounter}`;
+}
+const B={prepare:'<span class="badge b-prep">PREPARE</span>',promise:'<span class="badge b-prom">PROMISE</span>',
+  accept:'<span class="badge b-acc">ACCEPT</span>',accepted:'<span class="badge b-accd">ACCEPTED</span>',
+  nack:'<span class="badge b-nack">NACK</span>',chosen:'<span class="badge b-chosen">CHOSEN</span>'};
+
+/* ===================== УПРАВЛЕНИЕ ТЕМПОМ ===================== */
+function sleep(ms){return new Promise(r=>{const id=setTimeout(r,ms);timers.push(id);});}
+async function gate(){ while(paused){ await sleep(120);} }
+
+/* ===================== ЛОГИКА ACCEPTOR ===================== */
+// Обработка Prepare(n) узлом acc. Возвращает {ok, acceptedN, acceptedV} или {ok:false}
+function handlePrepare(acc, n){
+  if(n > acc.promised){
+    acc.promised = n;
+    return {ok:true, acceptedN:acc.acceptedN, acceptedV:acc.acceptedV};
+  }
+  return {ok:false};
+}
+// Обработка Accept(n,v). Принимает если n>=promised.
+function handleAccept(acc, n, v){
+  if(n >= acc.promised){
+    acc.promised = n;
+    acc.acceptedN = n;
+    acc.acceptedV = v;
+    return {ok:true};
+  }
+  return {ok:false};
+}
+
+/* ===================== РАУНД PROPOSER ===================== */
+let busy=false;            // защита от двух раундов одновременно с одного клика
+let pendingPhase2=null;    // для пошагового режима
+
+async function runPhase1(proposerId, desiredValue){
+  const proposer=nodes[proposerId];
+  if(!proposer.alive){log(`${proposer?proposer.name:"?"} мёртв — не может предлагать.`);return null;}
+  const n=nextProposalNum(proposerId);
+  log(`${B.prepare} рассылает Prepare(n=${n}). Хочет предложить «${desiredValue}».`, proposer.name);
+
+  // рассылаем Prepare, собираем Promise
+  const promises=[];
+  for(let i=0;i<N;i++){
+    await gate();
+    const acc=nodes[i];
+    if(!acc.alive){continue;}
+    await flyMessage(proposerId,i,"prepare","P"+n);
+    const r=handlePrepare(acc,n);
+    refreshNodes();
+    if(r.ok){
+      await flyMessage(i,proposerId,"promise", r.acceptedV!==null?`✓n${r.acceptedN}=${r.acceptedV}`:"✓∅");
+      promises.push({from:i,...r});
+      log(`${B.promise} обещает не принимать &lt;${n}. ` +
+          (r.acceptedV!==null?`Уже принимал n${r.acceptedN}=«${r.acceptedV}» — сообщает это.`:`Ничего не принимал.`),
+          acc.name);
+    }else{
+      await flyMessage(i,proposerId,"nack","✗");
+      log(`${B.nack} уже обещал n=${acc.promised} (&gt;= ${n}). Отказ.`, acc.name);
+    }
+    await sleep(speed*0.4);
+  }
+
+  if(promises.length<QUORUM){
+    log(`Кворум не собран (${promises.length}/${QUORUM}). Раунд n=${n} проваливается. ` +
+        `Нужен номер больше — повтори.`, proposer.name);
+    return null;
+  }
+
+  // ПРАВИЛО SAFETY: если кто-то уже принимал значение — берём с наибольшим acceptedN
+  let value=desiredValue, adopted=false, maxN=0;
+  for(const p of promises){
+    if(p.acceptedV!==null && p.acceptedN>maxN){maxN=p.acceptedN;value=p.acceptedV;adopted=true;}
+  }
+  if(adopted){
+    log(`Кворум ${promises.length}/${QUORUM} собран. ⚠ Среди обещаний есть принятое n${maxN}=«${value}». ` +
+        `По правилу Paxos предлагаю ЕГО, а не «${desiredValue}» — иначе можно нарушить уже выбранное.`,
+        proposer.name);
+  }else{
+    log(`Кворум ${promises.length}/${QUORUM} собран. Никто ничего не принимал — свободно предлагаю «${value}».`,
+        proposer.name);
+  }
+  return {n, value, proposerId};
+}
+
+async function runPhase2(p2){
+  const {n,value,proposerId}=p2;
+  const proposer=nodes[proposerId];
+  if(!proposer.alive){log(`${proposer.name} умер до фазы 2.`);return;}
+  log(`${B.accept} рассылает Accept(n=${n}, v=«${value}»).`, proposer.name);
+  let accepted=0;
+  for(let i=0;i<N;i++){
+    await gate();
+    const acc=nodes[i];
+    if(!acc.alive)continue;
+    await flyMessage(proposerId,i,"accept",`A${n}=${value}`);
+    const r=handleAccept(acc,n,value);
+    refreshNodes();
+    if(r.ok){
+      await flyMessage(i,proposerId,"accepted","✓");
+      accepted++;
+      log(`${B.accepted} принимает n${n}=«${value}».`, acc.name);
+    }else{
+      await flyMessage(i,proposerId,"nack","✗");
+      log(`${B.nack} обещал n=${acc.promised} &gt; ${n}. Не принимает.`, acc.name);
+    }
+    await sleep(speed*0.4);
+  }
+  if(accepted>=QUORUM){
+    if(chosenValue===null){
+      chosenValue=value;
+      log(`${B.chosen} значение «${value}» ВЫБРАНО (${accepted}/${QUORUM} приняли). Это окончательно.`, proposer.name);
+    }else if(chosenValue===value){
+      log(`${B.chosen} «${value}» подтверждено ещё раз (${accepted}/${QUORUM}). Согласуется с выбранным.`, proposer.name);
+    }else{
+      // не должно случаться при корректном Paxos — индикатор бага/демонстрация
+      log(`⚠ Кворум принял «${value}», но ранее было выбрано «${chosenValue}»! (нарушение — не должно происходить)`, proposer.name);
+    }
+    chosenBar();
+  }else{
+    log(`Accept собрал лишь ${accepted}/${QUORUM}. Значение не закреплено в этом раунде.`, proposer.name);
+  }
+  refreshNodes();
+}
+
+function chosenBar(){
+  const bar=document.getElementById("chosenbar");
+  if(chosenValue===null){bar.textContent="Значение ещё не выбрано.";bar.style.color="var(--dim)";}
+  else{bar.innerHTML=`✔ Выбранное значение: <b style="color:var(--ok)">«${chosenValue}»</b> — закреплено навсегда.`;bar.style.color="var(--txt)";}
+}
+
+async function fullRound(proposerId, value){
+  if(busy)return;
+  busy=true; setButtons();
+  const p2=await runPhase1(proposerId,value);
+  if(p2){ await sleep(speed*0.5); await runPhase2(p2); }
+  busy=false; pendingPhase2=null; setButtons();
+}
+
+/* ===================== АВТО-КОНФЛИКТ (дуэль proposer'ов) =====================
+   Несколько узлов САМИ запускают раунды, не дожидаясь друг друга, с разными
+   значениями. Раунды идут параллельно (общее состояние — nodes[]), поэтому
+   Prepare одного бьёт обещания другого → Accept'ы ловят NACK. Это и есть
+   классический livelock Paxos: без выделенного лидера прогресс может стопориться.
+   Как только значение всё-таки выбрано — все последующие раунды по правилу
+   safety начинают предлагать именно его, и хаос сходится к согласию. */
+let chaos=false;
+const CHAOS_VALUES=["X","Y","Z"];
+let activeAuto=0;
+
+async function autoRound(proposerId, value){
+  activeAuto++;
+  const p2=await runPhase1(proposerId,value);
+  if(p2){ await sleep(speed*0.3); await runPhase2(p2); }
+  activeAuto--;
+}
+
+async function chaosLoop(){
+  let vi=0;
+  while(chaos){
+    await gate();
+    // запускаем новый конкурирующий раунд, держим максимум 2 одновременно
+    const alive=nodes.filter(n=>n.alive);
+    if(activeAuto<2 && alive.length>=QUORUM){
+      const proposer=alive[Math.floor(Math.random()*alive.length)];
+      // пока ничего не выбрано — нарочно шлём разные значения (конфликт);
+      // после выбора значение всё равно перезатрётся правилом safety
+      const v=CHAOS_VALUES[vi++%CHAOS_VALUES.length];
+      autoRound(proposer.id, v);   // не await — пусть наслаивается
+    }
+    // короткая, чуть рандомная пауза, чтобы раунды наслаивались
+    await sleep(speed*(0.5+Math.random()*0.7));
+  }
+}
+
+/* ===================== UI BINDINGS ===================== */
+const ctrlSel=document.getElementById("ctrlnode");
+const failSel=document.getElementById("failnode");
+function fillSelectors(){
+  ctrlSel.innerHTML=""; failSel.innerHTML="";
+  NAMES.forEach((nm,i)=>{
+    ctrlSel.insertAdjacentHTML("beforeend",`<option value="${i}">Узел ${nm}</option>`);
+    failSel.insertAdjacentHTML("beforeend",`<option value="${i}">Узел ${nm}</option>`);
+  });
+}
+function setButtons(){
+  document.getElementById("propose").disabled=busy;
+  document.getElementById("step1").disabled=busy;
+  document.getElementById("step2").disabled=busy||!pendingPhase2;
+}
+
+document.getElementById("speed").addEventListener("input",e=>{
+  speed=+e.target.value;document.getElementById("speedlbl").textContent=speed+" мс/шаг";
+});
+document.getElementById("pause").addEventListener("click",e=>{
+  paused=!paused;e.target.textContent=paused?"▶ Продолжить":"⏸ Пауза";
+});
+document.getElementById("reset").addEventListener("click",resetAll);
+document.getElementById("chaos").addEventListener("click",e=>{
+  chaos=!chaos;
+  e.target.textContent="🤖 Авто-конфликт: "+(chaos?"вкл":"выкл");
+  e.target.classList.toggle("primary",chaos);
+  if(chaos){log("🤖 Авто-конфликт включён: узлы сами шлют противоречивые предложения. Следи, как Prepare'ы бьют чужие Accept'ы (NACK) — это livelock. Без лидера согласие достигается не сразу.");chaosLoop();}
+  else log("🤖 Авто-конфликт выключен.");
+});
+ctrlSel.addEventListener("change",renderPanels);
+
+document.getElementById("propose").addEventListener("click",()=>{
+  const id=+ctrlSel.value;
+  const v=document.getElementById("imposeval").value.trim()||"?";
+  fullRound(id,v);
+});
+document.getElementById("step1").addEventListener("click",async()=>{
+  if(busy)return;busy=true;setButtons();
+  const id=+ctrlSel.value;
+  const v=document.getElementById("imposeval").value.trim()||"?";
+  const p2=await runPhase1(id,v);
+  pendingPhase2=p2;
+  busy=false;setButtons();
+  if(p2)log(`Фаза 1 завершена. Жми «2a · Accept» чтобы разослать Accept(n=${p2.n}, v=«${p2.value}»).`);
+});
+document.getElementById("step2").addEventListener("click",async()=>{
+  if(busy||!pendingPhase2)return;busy=true;setButtons();
+  const p2=pendingPhase2;pendingPhase2=null;
+  await runPhase2(p2);
+  busy=false;setButtons();
+});
+document.getElementById("toggle").addEventListener("click",()=>{
+  const id=+failSel.value;nodes[id].alive=!nodes[id].alive;
+  log(nodes[id].alive?`Узел ${nodes[id].name} ОЖИВЛЁН (состояние сохранилось — оно «на диске»).`
+                     :`Узел ${nodes[id].name} УБИТ (не отвечает).`);
+  refreshNodes();
+});
+
+function resetAll(){
+  timers.forEach(clearTimeout);timers=[];
+  busy=false;paused=false;pendingPhase2=null;chosenValue=null;proposalCounter=0;evCount=0;
+  chaos=false;activeAuto=0;
+  document.getElementById("chaos").textContent="🤖 Авто-конфликт: выкл";
+  document.getElementById("chaos").classList.remove("primary");
+  document.getElementById("pause").textContent="⏸ Пауза";
+  logEl.innerHTML="";
+  initNodes();drawStatic();chosenBar();setButtons();
+  document.getElementById("counters").textContent="";
+  log("Сброс. 5 узлов, кворум 3. Выбери управляемый узел, впиши значение и запусти раунд.");
+}
+
+/* ===================== START ===================== */
+fillSelectors();
+resetAll();
+</script>
+</body>
+</html>
