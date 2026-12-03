@@ -1,0 +1,66 @@
+-- HW6.9: Diaconescu's Theorem in Arend
+--
+-- Prove Diaconescu's theorem: the axiom of choice implies the law of excluded middle.
+-- For any proposition P, we define an equivalence relation R on Bool:
+--   R(true, true) = ⊤, R(false, false) = ⊤
+--   R(true, false) = P, R(false, true) = P
+-- Then form the quotient Bool/R and use the axiom of choice to decide P.
+
+\import Data.Bool
+\import Logic
+\import Logic.Classical
+\import Paths
+\import Relation.Equivalence
+\import Set
+
+-- Equivalence relation on Bool parameterized by proposition P
+\func diaconescu-R (P : \Prop) (x y : Bool) : \Prop => \case x, y \with {
+  | true, true => \Sigma
+  | true, false => P
+  | false, true => P
+  | false, false => \Sigma
+}
+
+-- Equivalence proof for diaconescu-R
+\func diaconescu-E (P : \Prop) : Equivalence Bool \cowith
+  | ~ => diaconescu-R P
+  | ~-reflexive {b} => \case \elim b \with {
+      | true => ()
+      | false => ()
+    }
+  | ~-symmetric {a} {b} p => \case \elim a, \elim b, p \with {
+      | true, true, _ => ()
+      | true, false, p => p
+      | false, true, p => p
+      | false, false, _ => ()
+    }
+  | ~-transitive {a} {b} {c} p q => \case \elim a, \elim b, \elim c, p, q \with {
+      | true, _, true, _, _ => ()
+      | false, _, false, _, _ => ()
+      | true, true, false, p, q => q
+      | true, false, false, p, q => p
+      | false, true, true, p, q => p
+      | false, false, true, p, q => q
+    }
+
+-- Diaconescu's theorem: AC implies LEM
+-- Given P : Prop, we use achoice on the quotient Bool/R to get a section,
+-- then analyze the possible values to decide P ∨ ¬P.
+\func diaconescu (P : \Prop) : Dec P =>
+  \case achoice (\lam q => \Sigma (x : Bool) (in~ x = q)) (\lam (in~ x) => inP (x, idp)) \with {
+    | inP f =>
+      \case (f (in~ true)).1 \as x, idp : (f (in~ true)).1 = x, (f (in~ false)).1 \as y, idp : (f (in~ false)).1 = y \with {
+        | true, p, true, q =>
+          -- f picks true for both [true] and [false], so [true] = [false], hence P
+          yes (Quotient.equalityEquiv (diaconescu-E P) (pmap in~ (inv q) *> (f (in~ false)).2))
+        | true, p, false, q =>
+          -- f picks true for [true] and false for [false], so [true] ≠ [false], hence ¬P
+          no (\lam a => true/=false (inv p *> path (\lam i => (f (~-equiv true false a i)).1) *> q))
+        | false, p, true, q =>
+          -- f picks false for [true] and true for [false], so [true] ≠ [false], hence ¬P
+          no (\lam a => true/=false (inv q *> path (\lam i => (f (~-equiv false true a i)).1) *> p))
+        | false, p, false, q =>
+          -- f picks false for both [true] and [false], so [true] = [false], hence P
+          yes (Quotient.equalityEquiv (diaconescu-E P) (inv (f (in~ true)).2 *> pmap in~ p))
+      }
+  }

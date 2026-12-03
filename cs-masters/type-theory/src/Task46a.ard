@@ -1,0 +1,38 @@
+-- Task 4.6: Unique list elements
+\import Prelude
+
+-- Empty type
+\data Empty
+
+-- List type
+\data List (A : \Type) | nil | cons (hd : A) (tl : List A)
+
+-- not-member: elem is not in the list
+\func not-member {A : \Type} (elem : A) (l : List A) : \Type \elim l
+  | nil => \Sigma
+  | cons hd tl => \Sigma (hd = elem -> Empty) (not-member elem tl)
+
+-- unique-list: all elements are unique
+\func unique-list {A : \Type} (l : List A) : \Type \elim l
+  | nil => \Sigma
+  | cons hd tl => \Sigma (not-member hd tl) (unique-list tl)
+
+-- Prove 1 = 0 is impossible
+\func one-eq-zero (p : 1 = 0) : Empty \elim p
+
+-- Prove not-member 0 nil
+\func nm-0-nil : not-member {Nat} 0 nil => ()
+
+-- Prove not-member 0 (cons 1 nil)
+\func nm-0-cons1 : not-member {Nat} 0 (cons 1 nil) => (one-eq-zero, nm-0-nil)
+
+-- Prove unique-list (cons 1 nil)
+\func ul-cons1 : unique-list {Nat} (cons 1 nil) => (nm-0-nil, ())
+
+-- Prove [0, 1] is unique
+\func unique-pair' : \Sigma (not-member {Nat} 0 (cons 1 nil)) (unique-list {Nat} (cons 1 nil)) =>
+  (nm-0-cons1, ul-cons1)
+
+-- Cast to unique-list type
+\func unique-pair : unique-list {Nat} (cons 0 (cons 1 nil)) =>
+  unique-pair'

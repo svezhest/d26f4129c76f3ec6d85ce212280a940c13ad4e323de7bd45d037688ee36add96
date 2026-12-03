@@ -1,0 +1,74 @@
+-- HW6.7
+
+-- 1. Сформулируйте на языке Аренд аксиому выбора для \verb!\Set!-ов. Покажите, что она является теоремой.
+-- AC for Sets: (Π(x:A). ||B x||) → ||Π(x:A). B x||
+-- `achoice` axiom from Logic.Classical
+
+-- 2. Покажите, что равенство для \verb!\Set!-ов разрешимо.
+
+\import Arith.Nat
+\import Logic
+\import Logic.Classical
+\import Paths
+\import Set
+\import Data.Bool
+
+\open Nat
+
+-- В обычной теории множеств аксиома выбора звучит так:
+-- Для любого семейства непустых множеств {B_x}_{x∈A} существует функция выбора f : Π(x:A). B_x.
+
+-- непустота = propositional truncation (TruncP X)
+-- (Π(x:A). ||B x||) → ||Π(x:A). B x||
+-- Logic.Classical.achoice
+
+-- ВАЖНО. Усечённая («truncated») форма выбора для \Set-ов
+--     (Π(x:A). ||B x||) → ||Π(x:A). B x||
+-- НЕ является теоремой: в arend-lib это `\axiom achoice` (Logic.Classical),
+-- и по теореме Диаконеску (Task69) она влечёт закон исключённого третьего,
+-- то есть в конструктивной теории её доказать нельзя. Просто переписать
+-- библиотечную аксиому — это не «показать, что она теорема», а постулировать её.
+\func AC-for-Sets-AXIOM
+  (A : \Set)
+  (B : A -> \Set)
+  (f : \Pi (x : A) -> TruncP (B x))
+  : TruncP (\Pi (x : A) -> B x)
+  => achoice (\lam x => B x) f
+
+-- НАСТОЯЩАЯ теорема выбора (type-theoretic axiom of choice).
+-- Без усечения выбор ВСЕГДА выполняется и доказывается конструктивно —
+-- это просто перестановка Π и Σ (currying/uncurrying), изоморфизм:
+--     (Π(x:A). Σ(y:B x). C x y)  ≃  Σ(f:Π(x:A).B x). Π(x:A). C x (f x)
+-- Свидетель Π-над-Σ покомпонентно даёт функцию выбора f и доказательство.
+\func AC-theorem
+  {A : \Type} {B : A -> \Type} (C : \Pi (x : A) -> B x -> \Type)
+  (g : \Pi (x : A) -> \Sigma (y : B x) (C x y))
+  : \Sigma (f : \Pi (x : A) -> B x) (\Pi (x : A) -> C x (f x))
+  => (\lam x => (g x).1, \lam x => (g x).2)
+
+-- Обратное направление — что это действительно изоморфизм:
+\func AC-theorem-inv
+  {A : \Type} {B : A -> \Type} (C : \Pi (x : A) -> B x -> \Type)
+  (h : \Sigma (f : \Pi (x : A) -> B x) (\Pi (x : A) -> C x (f x)))
+  : \Pi (x : A) -> \Sigma (y : B x) (C x y)
+  => \lam x => (h.1 x, h.2 x)
+
+-- покажем разрешимость на конкретных примерах
+
+-- Для всякого X : \Set равенство разрешимо – это неверно (существуют множества с неразрешимым равенством, например Nat -> Bool).
+
+\func BoolDecideEq (x y : Bool) : Dec (x = y) \elim x, y
+  | true, true => yes idp
+  | true, false => no (\lam p => true/=false p)
+  | false, true => no (\lam p => true/=false (inv p))
+  | false, false => yes idp
+
+\func BoolDecSet : DecSet Bool =>
+  \new DecSet Bool {
+    | decideEq => BoolDecideEq
+  }
+
+\func NatDecSet : DecSet Nat =>
+  \new DecSet Nat {
+    | decideEq n m => NatSemiring.decideEq n m
+  }

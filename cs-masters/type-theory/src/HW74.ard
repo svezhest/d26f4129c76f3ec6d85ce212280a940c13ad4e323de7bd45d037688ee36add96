@@ -1,0 +1,128 @@
+-- HW 7.4: Girard's paradoxical universe.
+--
+-- A paradoxical universe is (𝒰, σ, τ) with:
+--   σ : 𝒰 → 𝒫𝒰
+--   τ : 𝒫𝒰 → 𝒰
+--   σ(τ X) = {τ(σ x) | x ∈ X}   (paradoxicality)
+--
+-- No concrete instance can exist in a consistent system like Arend;
+-- assuming one leads to the well-known Girard contradiction. We encode
+-- the structure as a class and prove the consequences abstractly.
+\import Logic
+\import Paths
+
+\class ParadoxicalUniverse
+  | Carrier : \Type
+  | sigma : Carrier -> Carrier -> \Prop
+  | tau : (Carrier -> \Prop) -> Carrier
+  -- Paradoxicality, split into two inclusions.
+  | paradox-fwd {X : Carrier -> \Prop} {y : Carrier}
+      : sigma (tau X) y -> \Sigma (x : Carrier) (X x) (y = tau (sigma x))
+  | paradox-bwd {X : Carrier -> \Prop} {y : Carrier}
+      : (\Sigma (x : Carrier) (X x) (y = tau (sigma x))) -> sigma (tau X) y
+
+-- y is a predecessor of x  ⟺  y ∈ σ x.
+\func less {U : ParadoxicalUniverse} (y x : U.Carrier) : \Prop => U.sigma x y
+
+-- 7.4.a  Predecessor lemma: if t < τ(σ x), then t = τ(σ y) for some y < x.
+\func predecessor-lemma {U : ParadoxicalUniverse} (x t : U.Carrier)
+                        (h : less t (U.tau (U.sigma x)))
+  : \Sigma (y : U.Carrier) (less y x) (t = U.tau (U.sigma y))
+  => U.paradox-fwd {U.sigma x} {t} h
+
+-- 7.4.b  If p < q, then τ(σ p) < τ(σ q).
+\func tau-sigma-mono {U : ParadoxicalUniverse} (p q : U.Carrier) (h : less p q)
+  : less (U.tau (U.sigma p)) (U.tau (U.sigma q))
+  => U.paradox-bwd {U.sigma q} {U.tau (U.sigma p)} (p, h, idp)
+
+-- 7.4.c  Inductive and wellfounded predicates, plus Ω.
+\func is-inductive {U : ParadoxicalUniverse} (X : U.Carrier -> \Prop) : \Type
+  => \Pi (x : U.Carrier) -> (\Pi (y : U.Carrier) -> less y x -> X y) -> X x
+
+\func is-wellfounded {U : ParadoxicalUniverse} (x : U.Carrier) : \Type
+  => \Pi (X : U.Carrier -> \Prop) -> is-inductive X -> X x
+
+-- F = wellfounded elements. Truncate to land in \Prop so τ can be applied.
+\func F-set {U : ParadoxicalUniverse} (x : U.Carrier) : \Prop
+  => TruncP (is-wellfounded x)
+
+\func Omega (U : ParadoxicalUniverse) : U.Carrier => U.tau F-set
+
+-- 7.4.d  If X is inductive, T = {y | τ(σ y) ∈ X} is inductive.
+\func T-of {U : ParadoxicalUniverse} (X : U.Carrier -> \Prop)
+  : U.Carrier -> \Prop
+  => \lam y => X (U.tau (U.sigma y))
+
+\func T-inductive {U : ParadoxicalUniverse} (X : U.Carrier -> \Prop)
+                  (hX : is-inductive X)
+  : is-inductive (T-of X)
+  -- Fix x; assume `∀ y < x . T y` = `∀ y < x . X(τ(σ y))`.
+  -- Show T x = X(τ(σ x)) via inductivity of X.
+  => \lam x rec => hX (U.tau (U.sigma x)) (\lam k k<tausigmax =>
+       \let
+         | yd => predecessor-lemma x k k<tausigmax
+       \in transport (\lam z => X z) (inv yd.3) (rec yd.1 yd.2))
+
+-- 7.4.e  Ω is wellfounded.
+\func Omega-wellfounded (U : ParadoxicalUniverse) : is-wellfounded (Omega U)
+  => \lam X hX => hX (Omega U) (\lam t t<Omega =>
+       \let
+         | d => U.paradox-fwd {F-set} {t} t<Omega
+         | omega => d.1
+         | omega-in-F => d.2
+         | t=tausigma-omega => d.3
+       \in transport (\lam z => X z) (inv t=tausigma-omega)
+             (\case omega-in-F \with {
+                | inP wf => wf (T-of X) (T-inductive X hX)
+              }))
+
+-- 7.4.f  Ω cannot be wellfounded — the paradox.
+--
+-- We now build the contradiction out of the genuinely-provable pieces.
+
+-- (i) Irreflexivity of `less` on wellfounded elements.
+--     The predicate  no-loop x := Not (less x x)  is INDUCTIVE:
+--     given that every y < x avoids its own loop, x avoids its own loop,
+--     because if  x < x  held we could feed that very proof to the
+--     hypothesis at  y := x.  Hence every wellfounded x satisfies it.
+\func no-loop {U : ParadoxicalUniverse} (x : U.Carrier) : \Prop => Not (less x x)
+
+\func no-loop-inductive {U : ParadoxicalUniverse} : is-inductive (no-loop {U})
+  => \lam x rec (x<x : less x x) => rec x x<x x<x
+
+\func wf-irreflexive {U : ParadoxicalUniverse} (x : U.Carrier)
+                     (wf : is-wellfounded x) : Not (less x x)
+  => wf no-loop no-loop-inductive
+
+-- (ii) τ(σΩ) is a predecessor of Ω.
+--      Ω = τ(F-set) and Ω is wellfounded, so Ω ∈ F-set; paradoxicality
+--      then puts τ(σΩ) into σ(τ F-set) = σΩ, i.e. less (τσΩ) Ω.
+\func tausigmaOmega<Omega (U : ParadoxicalUniverse)
+  : less (U.tau (U.sigma (Omega U))) (Omega U)
+  => U.paradox-bwd {F-set} {U.tau (U.sigma (Omega U))}
+       (Omega U, inP (Omega-wellfounded U), idp)
+
+-- (iii)  THE CLOSING — no extra hypothesis is needed.
+--
+-- The descent is captured by a single INDUCTIVE predicate
+--     P x := Not (less (τσx) x).
+-- It is inductive: assume every y < x satisfies P, and suppose less (τσx) x.
+-- Then τσx is itself a predecessor of x, so we may instantiate the hypothesis
+-- at  y := τσx, obtaining  Not (less (τσ(τσx)) (τσx)).  But monotonicity (7.4.b)
+-- turns  less (τσx) x  into  less (τσ(τσx)) (τσx) — feeding it yields Empty.
+-- Hence P holds of every wellfounded element, in particular of Ω:
+--     Not (less (τσΩ) Ω).
+-- Yet 7.4.f(ii) proves exactly  less (τσΩ) Ω.  Contradiction — and no appeal to
+-- extensionality or downward closure was required: the impredicative encoding of
+-- `is-wellfounded` already supplies the induction that drives the descent.
+\func no-tausigma-loop {U : ParadoxicalUniverse} (x : U.Carrier) : \Prop
+  => Not (less (U.tau (U.sigma x)) x)
+
+\func no-tausigma-loop-inductive {U : ParadoxicalUniverse}
+  : is-inductive (no-tausigma-loop {U})
+  => \lam x rec (h : less (U.tau (U.sigma x)) x) =>
+       rec (U.tau (U.sigma x)) h (tau-sigma-mono (U.tau (U.sigma x)) x h)
+
+\func girard-contradiction (U : ParadoxicalUniverse) : Empty
+  => Omega-wellfounded U (no-tausigma-loop {U}) (no-tausigma-loop-inductive {U})
+       (tausigmaOmega<Omega U)

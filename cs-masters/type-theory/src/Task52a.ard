@@ -1,0 +1,46 @@
+-- ДЗ5, задача 2a.
+-- ASSUMED STATEMENT (разрешимое равенство на Nat):
+--   Построить функцию decEq : (a b : Nat) -> Decide (a = b), то есть для любых
+--   натуральных a, b ЛИБО доказательство a = b, ЛИБО доказательство a /= b.
+--   (Это и есть утверждение «равенство на Nat разрешимо».)
+--
+-- Доказательство — двойная индукция по a и b с использованием инъективности suc
+-- и того, что 0 /= suc.
+
+\import Prelude  -- =, idp
+\import Paths    -- pmap
+
+\data Empty
+
+\func absurd {A : \Type} (e : Empty) : A
+
+-- Разрешимость предиката A: либо A, либо его отрицание.
+\data Decide (A : \Type)
+  | yes A
+  | no (A -> Empty)
+
+-- 0 и suc различимы: из 0 = suc n выводим Empty сопоставлением (нет конструктора пути).
+\func zero/=suc {n : Nat} (p : 0 = suc n) : Empty
+  | {n}, ()
+
+-- suc инъективен: suc a = suc b -> a = b.  pred — обратная к suc.
+\func pred (n : Nat) : Nat
+  | 0 => 0
+  | suc n => n
+
+\func suc-inj {a b : Nat} (p : suc a = suc b) : a = b => path (\lam i => pred (p @ i))
+
+\func decEq (a b : Nat) : Decide (a = b) \elim a, b
+  | 0, 0 => yes idp
+  | 0, suc b => no (\lam p => zero/=suc p)
+  | suc a, 0 => no (\lam p => zero/=suc (sym p))
+  | suc a, suc b => \case decEq a b \with {
+    | yes e => yes (pmap suc e)
+    | no q => no (\lam p => q (suc-inj p))
+  }
+  \where
+    \func sym {a b : Nat} (p : a = b) : b = a | idp => idp
+
+-- Демонстрации (вычисляются в нужную ветку):
+\func ex-3=3 : Decide (3 = 3) => decEq 3 3   -- yes idp
+\func ex-2=5 : Decide (2 = 5) => decEq 2 5   -- no ...

@@ -1,0 +1,100 @@
+\import Data.Bool
+\import Equiv
+\import Equiv.Univalence
+\import Logic
+\import Paths
+\import Paths.Meta
+\import HLevel
+
+-- (Bool = Bool) = Bool
+
+\func not-equiv : Equiv {Bool} {Bool} \cowith
+  | f x => not x
+  | ret x => not x
+  | ret_f b => \case \elim b \with {
+      | true => idp
+      | false => idp
+    }
+  | sec x => not x
+  | f_sec b => \case \elim b \with {
+      | true => idp
+      | false => idp
+    }
+
+\func fwd (e : Equiv {Bool} {Bool}) : Bool => e.f true
+
+\func bwd (b : Bool) : Equiv {Bool} {Bool} \elim b
+  | true => idEquiv
+  | false => QEquiv.fromEquiv not-equiv
+
+\func fwd-bwd (b : Bool) : fwd (bwd b) = b \elim b
+  | true => idp
+  | false => idp
+
+-- Helper: if e.f true = true, then e.f false = false
+\func ret_f_true-aux (e : Equiv {Bool} {Bool}) (pte : e.f true = true)
+  : e.f false = false
+  => \case e.f false \as ef, idp : e.f false = ef \with {
+       | true, q => absurd (true/=false (inv (e.isInj (q *> inv pte))))
+       | false, q => q
+     }
+
+-- Helper: if e.f true = false, then e.f false = true
+\func ret_f_false-aux (e : Equiv {Bool} {Bool}) (pfe : e.f true = false)
+  : e.f false = true
+  => \case e.f false \as ef, idp : e.f false = ef \with {
+       | true, q => q
+       | false, q => absurd (true/=false (inv (e.isInj (q *> inv pfe))))
+     }
+
+-- Pointwise equality to function equality for Bool->Bool
+\func pointwise-eq {f g : Bool -> Bool} (p : f true = g true) (q : f false = g false)
+  : \Pi (a : Bool) -> f a = g a
+  => \lam (x : Bool) => \case \elim x \with {
+       | true => p
+       | false => q
+     }
+
+\func apply-ret {A B : \Type} (e : QEquiv {A} {B}) (b : B) : A => e.ret b
+
+\func funext2 {f g : Bool -> Bool} (p : f true = g true) (q : f false = g false) : f = g
+  => apply-ret (piEquiv (\lam _ => Bool) f g) (pointwise-eq p q)
+
+-- Function equality: if e.f true = true, then e.f = id
+\func ret_f_true-case (e : Equiv {Bool} {Bool}) (pte : e.f true = true)
+  : e.f = (\lam (x : Bool) => x)
+  => funext2 pte (ret_f_true-aux e pte)
+
+-- Function equality: if e.f true = false, then e.f = not
+\func ret_f_false-case (e : Equiv {Bool} {Bool}) (pfe : e.f true = false)
+  : e.f = not
+  => funext2 pfe (ret_f_false-aux e pfe)
+
+-- ret_f: case on e.f true using dependent case
+\func ret_f (e : Equiv {Bool} {Bool}) : bwd (fwd e) = e =>
+  \case e.f true \as b, idp : e.f true = b \with {
+    | true, peq =>
+      \let
+        | f-eq : e.f = (\lam x => x) => ret_f_true-case e peq
+        | e-eq : e = idEquiv => Equiv.equals f-eq
+      \in pmap bwd peq *> inv e-eq
+    | false, peq =>
+      \let
+        | f-eq : e.f = not => ret_f_false-case e peq
+        | e-eq : e = QEquiv.fromEquiv not-equiv => Equiv.equals f-eq
+      \in pmap bwd peq *> inv e-eq
+  }
+
+\func equiv-Bool-equiv-Bool : QEquiv \cowith
+  | A => Equiv {Bool} {Bool}
+  | B => Bool
+  | f => fwd
+  | ret => bwd
+  | ret_f => ret_f
+  | f_sec => fwd-bwd
+
+\func equiv-to-path' {A B : \Type} (e : QEquiv {A} {B}) : A = B
+  => QEquiv-to-= e
+
+\func Bool=Bool=Bool : (Bool = Bool) = Bool =>
+  equiv-to-path' (transQEquiv (univalence {Bool} {Bool}) equiv-Bool-equiv-Bool)

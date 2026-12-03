@@ -1,0 +1,31 @@
+-- Task 4.3.c: Show that 2 is the only even prime number
+\import Prelude
+
+-- Custom IsDiv: a is divisible by b if there exists k such that a = b * k
+\func IsDiv (a b : Nat) : \Type => \Sigma (k : Nat) (a = b Nat.* k)
+
+-- Empty type for impossible cases
+\data Empty
+
+-- Absurd: from Empty we can prove anything
+\func absurd {A : \Type} (_ : Empty) : A
+
+-- NatLess: a < b relation (defined locally based on arend-lib)
+\data NatLess (a b : Nat) \with
+  | 0, suc _ => zero<suc
+  | suc a, suc b => suc<suc (NatLess a b)
+
+-- IsPrime n: for n >= 2, any divisor k > 1 of n must be k = n
+\func IsPrime (n : Nat) : \Prop \elim n
+  | 0 => Empty
+  | 1 => Empty
+  | suc (suc m) => \Pi (k : Nat) -> NatLess 1 k -> IsDiv (suc (suc m)) k -> k = suc (suc m)
+
+-- The proof: for n >= 4, p 2 gives us 2 = n which is a contradiction
+\lemma only-even-prime (n : Nat) (d : IsDiv n 2) (p : IsPrime n) : 2 = n \elim n
+  | 0 => absurd p
+  | 1 => absurd p
+  | 2 => idp
+  | suc (suc (suc m)) =>
+    \let p2 : 2 = suc (suc (suc m)) => p 2 (suc<suc zero<suc) d
+    \in absurd (\case p2)

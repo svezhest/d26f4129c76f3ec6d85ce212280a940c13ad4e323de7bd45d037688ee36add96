@@ -1,0 +1,15 @@
+\import Algebra.Group
+\import Algebra.Group.Symmetric
+\import Set.Fin
+\import Combinatorics.Factorial
+
+\open Nat
+
+-- Extra 2a: Show that permutations of length n are exactly n!.
+-- The library defines Sym n as Equiv {Fin n} {Fin n} (permutations of Fin n).
+-- SymFin n : FinSet (Sym n) (fac n) proves there are exactly n! permutations.
+\func permutations-count (n : Nat) : FinSet (Sym n) (fac n) => SymFin n
+
+-- Extra 2b: Show that permutations form a group.
+-- The library defines SymmetricGroup n : Group (Sym n).
+\func permutations-group (n : Nat) : Group (Sym n) => SymmetricGroup n

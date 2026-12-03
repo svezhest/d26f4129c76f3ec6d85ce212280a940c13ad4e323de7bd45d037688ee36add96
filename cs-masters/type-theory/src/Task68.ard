@@ -1,0 +1,58 @@
+-- HW6.8: Setoids in Arend
+--
+-- Define setoids in Arend. Show that integers form a setoid.
+-- A setoid is a type equipped with an equivalence relation.
+-- We define integers as pairs of natural numbers (a, b) ~ (c, d) iff a + d = b + c.
+
+\import Arith.Nat
+\import Logic
+\import Paths
+\import Relation.Equivalence
+\import Set
+
+\open Nat
+
+-- Equivalence relation for integers: (a,b) ~ (c,d) ↔ a + d = b + c
+\func IntRel (p q : \Sigma Nat Nat) : \Prop =>
+  p.1 Nat.+ q.2 = p.2 Nat.+ q.1
+
+\func IntRel-refl {p : \Sigma Nat Nat} : IntRel p p \elim p
+  | (a, b) => NatSemiring.+-comm
+
+\func IntRel-sym {p q : \Sigma Nat Nat} (r : IntRel p q) : IntRel q p \elim p, q
+  | (a, b), (c, d) => NatSemiring.+-comm *> inv r *> NatSemiring.+-comm
+
+\func IntRel-trans {p q r : \Sigma Nat Nat} (pq : IntRel p q) (qr : IntRel q r) : IntRel p r \elim p, q, r
+  | (a, b), (c, d), (e, f) =>
+    \let
+      | h1 : a Nat.+ d = b Nat.+ c => pq
+      | h2 : c Nat.+ f = d Nat.+ e => qr
+      | s1 : (a Nat.+ d) Nat.+ f = (b Nat.+ c) Nat.+ f =>
+          pmap (\lam x => x Nat.+ f) h1
+      | s2 : a Nat.+ (d Nat.+ f) = (b Nat.+ c) Nat.+ f =>
+          inv (NatSemiring.+-assoc {a} {d} {f}) *> s1
+      | s3 : a Nat.+ (f Nat.+ d) = (b Nat.+ c) Nat.+ f =>
+          pmap (a Nat.+) (inv (NatSemiring.+-comm {d} {f})) *> s2
+      | s4 : (b Nat.+ c) Nat.+ f = b Nat.+ (c Nat.+ f) =>
+          NatSemiring.+-assoc {b} {c} {f}
+      | s5 : b Nat.+ (c Nat.+ f) = b Nat.+ (d Nat.+ e) =>
+          pmap (b Nat.+) h2
+      | s6 : a Nat.+ (f Nat.+ d) = b Nat.+ (d Nat.+ e) =>
+          s3 *> s4 *> s5
+      | s7 : (a Nat.+ f) Nat.+ d = b Nat.+ (d Nat.+ e) =>
+          NatSemiring.+-assoc {a} {f} {d} *> s6
+      | s8 : b Nat.+ (d Nat.+ e) = (b Nat.+ e) Nat.+ d =>
+          pmap (b Nat.+) (NatSemiring.+-comm {d} {e}) *> inv (NatSemiring.+-assoc {b} {e} {d})
+      | s9 : (a Nat.+ f) Nat.+ d = (b Nat.+ e) Nat.+ d =>
+          s7 *> s8
+    \in NatSemiring.cancel-right d s9
+
+-- The integers as a setoid: equivalence relation on pairs of nats
+\func IntEquivalence : Equivalence (\Sigma Nat Nat) \cowith
+  | ~ => IntRel
+  | ~-reflexive {p} => IntRel-refl
+  | ~-symmetric {p} {q} r => IntRel-sym r
+  | ~-transitive {p} {q} {r} pq qr => IntRel-trans pq qr
+
+-- The integers as the quotient set
+\func Int : \Set => Quotient IntRel

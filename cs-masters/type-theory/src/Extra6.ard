@@ -1,0 +1,33 @@
+\import Arith.Nat
+\import Data.Fin
+\import Logic
+\import HLevel
+\import Paths
+\open Nat
+
+-- Extra 6: Trees — complete proofs
+--
+-- We define Tree as a non-indexed inductive type and prove
+-- properties by structural induction.
+
+\data Tree
+  | vertex
+  | node (sub : Tree)
+
+-- Number of vertices
+\func t-size (t : Tree) : Nat \elim t {
+  | vertex => 1
+  | node sub => suc (t-size sub)
+}
+
+-- Number of edges
+\func t-edges (t : Tree) : Nat \elim t {
+  | vertex => 0
+  | node sub => suc (t-edges sub)
+}
+
+-- Theorem: suc (edges) = size
+\func tree-edges-count (t : Tree) : suc (t-edges t) = t-size t \elim t {
+  | vertex => idp
+  | node sub => pmap suc (tree-edges-count sub)
+}

@@ -1,0 +1,18 @@
+\import Arith.Nat
+\import Paths
+\import Algebra.Meta
+
+\open Nat
+
+\func mul-comm (a b : Nat) : a Nat.* b = b Nat.* a \elim b
+  | 0 => inv (NatSemiring.zro_*-left {a})
+  | suc b' => NatSemiring.*-comm {a} {suc b'}
+
+\func distr (a b c : Nat) : (a Nat.+ b) Nat.* c = a Nat.* c Nat.+ b Nat.* c \elim c
+  | 0 => idp
+  | suc c' => NatSemiring.rdistr {a} {b} {suc c'}
+
+\func cube-sum (a : Nat) :
+  (suc a) Nat.* (suc a) Nat.* (suc a) =
+  (a Nat.* a Nat.* a) Nat.+ (3 Nat.* (a Nat.* a)) Nat.+ (3 Nat.* a) Nat.+ 1
+  => equation

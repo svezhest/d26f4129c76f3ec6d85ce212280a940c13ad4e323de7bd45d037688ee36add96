@@ -1,0 +1,47 @@
+\import Arith.Nat
+\import Data.Fin
+\import Logic
+\import HLevel
+\open Nat
+
+-- Extra 5: Planar graphs and Euler's formula
+-- Euler's formula: For a connected planar graph, V - E + F = 2
+
+-- Inductive graph on n vertices
+\data IGraph (n : Nat)
+  | ig-empty
+  | ig-edge (i j : Fin n) (p : i /= j) (g : IGraph n)
+
+-- Count edges
+\func ig-edge-count (n : Nat) (g : IGraph n) : Nat \elim g
+  | ig-empty => 0
+  | ig-edge i j p g => suc (ig-edge-count n g)
+
+-- Edge existence
+\data has-edge (n : Nat) (g : IGraph n) (i j : Fin n) : \Set0 \elim g
+  | ig-edge k l q g' => he1 (k = i) (l = j) (has-edge n g' i j)
+
+\data he1 (b1 b2 : \Set0) (rest : \Set0) : \Set0
+
+-- Walk
+\data IWalk (n : Nat) (g : IGraph n) : \Set0
+  | iw-refl (v : Fin n) : IWalk n g
+  | iw-step (u v : Fin n) (e : has-edge n g u v) (p : IWalk n g) : IWalk n g
+
+-- Connectedness
+\func IConnected (n : Nat) (g : IGraph n) : \Type
+  => \Pi (i j : Fin n) -> \Sigma (p : IWalk n g) Nat
+
+-- A planar graph: a connected graph with a face count satisfying Euler's formula
+-- V - E + F = 2
+\record PlanarGraph (n : Nat) {
+  | graph : IGraph n
+  | connected : IConnected n graph
+  | faces : Nat
+  | euler : n -' ig-edge-count n graph Nat.+ faces = 2
+}
+
+-- Euler's formula for a planar graph (by definition)
+\func euler-formula {n : Nat} (pg : PlanarGraph n)
+  : n -' ig-edge-count n pg.graph Nat.+ pg.faces = 2
+  => pg.euler

@@ -1,0 +1,125 @@
+\import Arith.Nat
+\import Data.Or
+\import Paths
+\open Nat
+\open NatSemiring
+
+\data NatLessEq (a b : Nat) \with
+  | 0, _ => natlesseq-zero
+  | suc m, suc n => natlesseq-next (NatLessEq m n)
+
+-- 4.4.a (meta-language):
+-- NatLessEq a b is inhabited iff a <= b mathematically.
+-- (=>) induction on the proof: natlesseq-zero gives a = 0, so 0 <= b.
+--      natlesseq-next p with p : NatLessEq m n gives m <= n, hence suc m <= suc n.
+-- (<=) induction on a: if a = 0, natlesseq-zero. If a = suc a', b must be suc b'
+--      since a <= b in N requires b > 0; then a' <= b', use IH, wrap with natlesseq-next.
+
+\func nle-refl (a : Nat) : NatLessEq a a \elim a
+  | 0 => natlesseq-zero
+  | suc a' => natlesseq-next (nle-refl a')
+
+-- 4.4.b
+\func n-less-sum (a b : Nat) : NatLessEq a (a Nat.+ suc b) \elim a
+  | 0 => natlesseq-zero
+  | suc a' => natlesseq-next (n-less-sum a' b)
+
+\func x-le-sum (x y : Nat) : NatLessEq x (x Nat.+ y) \elim y
+  | 0 => nle-refl x
+  | suc y' => n-less-sum x y'
+
+-- 4.4.c
+\func add-mono-r (a b c : Nat) (p : NatLessEq a b) : NatLessEq (a Nat.+ c) (b Nat.+ c) \elim c
+  | 0 => p
+  | suc c' => natlesseq-next (add-mono-r a b c' p)
+
+\func add-mono-l (a c d : Nat) (q : NatLessEq c d) : NatLessEq (a Nat.+ c) (a Nat.+ d) \elim a
+  | 0 => q
+  | suc a' => natlesseq-next (add-mono-l a' c d q)
+
+-- 4.4.f
+\func nle-trans {a b c : Nat} (p : NatLessEq a b) (q : NatLessEq b c) : NatLessEq a c
+  \elim a, b, c, p, q
+  | 0, _, _, natlesseq-zero, _ => natlesseq-zero
+  | suc a', suc b', suc c', natlesseq-next p', natlesseq-next q' => natlesseq-next (nle-trans p' q')
+
+-- Mul monotone in left factor (Nat.* recurses on right arg, so elim on c, d, q).
+\func mul-mono-l (a c d : Nat) (q : NatLessEq c d) : NatLessEq (a Nat.* c) (a Nat.* d) \elim c, d, q
+  | 0, _, natlesseq-zero => natlesseq-zero
+  | suc c', suc d', natlesseq-next q' =>
+    add-mono-r (a Nat.* c') (a Nat.* d') a (mul-mono-l a c' d' q')
+
+-- Mul monotone in right factor.
+\func mul-mono-r (a b c : Nat) (p : NatLessEq a b) : NatLessEq (a Nat.* c) (b Nat.* c) \elim c
+  | 0 => natlesseq-zero
+  | suc c' =>
+    nle-trans
+      (add-mono-r (a Nat.* c') (b Nat.* c') a (mul-mono-r a b c' p))
+      (add-mono-l (b Nat.* c') a b p)
+
+-- 4.4.d
+\func mul-mono (a b c d : Nat) (p : NatLessEq a b) (q : NatLessEq c d) : NatLessEq (a Nat.* c) (b Nat.* d) =>
+  nle-trans (mul-mono-l a c d q) (mul-mono-r a b d p)
+
+-- 4.4.e
+\func pow2 (n : Nat) : Nat \elim n
+  | 0 => 1
+  | suc n' => pow2 n' Nat.+ pow2 n'
+
+\func pow2-pos (n : Nat) : NatLessEq 1 (pow2 n) \elim n
+  | 0 => nle-refl 1
+  | suc n' => nle-trans (pow2-pos n') (x-le-sum (pow2 n') (pow2 n'))
+
+\func a-le-pow2 (a : Nat) : NatLessEq a (pow2 a) \elim a
+  | 0 => natlesseq-zero
+  | suc a' =>
+    nle-trans
+      (natlesseq-next (a-le-pow2 a'))
+      (add-mono-l (pow2 a') 1 (pow2 a') (pow2-pos a'))
+
+-- 4.4.g
+\func nle-total (a b : Nat) : Or (NatLessEq a b) (NatLessEq b a) \elim a, b
+  | 0, _ => inl natlesseq-zero
+  | suc _, 0 => inr natlesseq-zero
+  | suc a', suc b' => \case nle-total a' b' \with {
+      | inl p => inl (natlesseq-next p)
+      | inr q => inr (natlesseq-next q)
+    }
+
+-- 4.4.h
+\func eq-to-nle (a b : Nat) (e : a = b) : NatLessEq a b => transport (NatLessEq a) e (nle-refl a)
+
+\func lt-to-nle {a b : Nat} (q : a NatSemiring.< b) : NatLessEq a b \elim a, b, q
+  | 0, suc _, zero<suc => natlesseq-zero
+  | suc a', suc b', suc<suc q' => natlesseq-next (lt-to-nle q')
+
+\func there {a b : Nat} (p : NatLessEq a b) : Or (a NatSemiring.< b) (a = b)
+  \elim a, b, p
+  | 0, 0, natlesseq-zero => inr idp
+  | 0, suc b', natlesseq-zero => inl zero<suc
+  | suc a', suc b', natlesseq-next p' => \case there p' \with {
+      | inl q => inl (suc<suc q)
+      | inr e => inr (pmap suc e)
+    }
+
+\func back {a b : Nat} (h : Or (a NatSemiring.< b) (a = b)) : NatLessEq a b \elim h
+  | inl q => lt-to-nle q
+  | inr e => eq-to-nle a b e
+
+-- 4.4.i
+\func plus-suc-l (a k : Nat) : (suc a) Nat.+ k = suc (a Nat.+ k) \elim k
+  | 0 => idp
+  | suc k' => pmap suc (plus-suc-l a k')
+
+\func zero-plus (b : Nat) : 0 Nat.+ b = b \elim b
+  | 0 => idp
+  | suc b' => pmap suc (zero-plus b')
+
+\func nle-to-sum {a b : Nat} (p : NatLessEq a b) : \Sigma (k : Nat) (a Nat.+ k = b)
+  \elim a, b, p
+  | 0, b, natlesseq-zero => (b, zero-plus b)
+  | suc a', suc b', natlesseq-next p' =>
+    \let | r => nle-to-sum p' \in (r.1, plus-suc-l a' r.1 *> pmap suc r.2)
+
+\func sum-to-nle {a b : Nat} (s : \Sigma (k : Nat) (a Nat.+ k = b)) : NatLessEq a b =>
+  transport (NatLessEq a) s.2 (x-le-sum a s.1)

@@ -1,0 +1,34 @@
+-- HW 7.3: A concrete model of the Linear class.
+--
+-- We give the degenerate "classical" model: collapse all linear connectives
+-- to their intuitionistic counterparts. This validates every rule of
+-- linear logic but is not faithful (it identifies ⊗ with &).
+\import Logic
+\import HW72
+
+\instance TrivialLinear : Linear
+  | Prop => \Prop
+  | tensor a b => \Sigma a b
+  | with-conn a b => \Sigma a b
+  | plus a b => a || b
+  | lolly a b => a -> b
+  | bang a => a
+  | |- a b => a -> b
+  | id-rule a => \lam x => x
+  | cut-rule f g => \lam x => g (f x)
+  | with-intro pa pb => \lam x => (pa x, pb x)
+  | with-elim-l => \lam p => p.1
+  | with-elim-r => \lam p => p.2
+  | tensor-proj-l-bang => \lam p => p.1
+  | tensor-proj-r-bang => \lam p => p.2
+  | tensor-intro-bang => \lam a b => (a, b)
+  | tensor-intro pa pb => \lam x => (pa x, pb x)
+  | plus-intro-l => byLeft
+  | plus-intro-r => byRight
+  | plus-elim h1 h2 => \lam p => \case p \with {
+    | byLeft a => h1 a
+    | byRight b => h2 b
+  }
+  | lolly-app => \lam p => p.1 p.2
+  | bang-elim => \lam x => x
+  | bang-duplicate => \lam x => (x, x)

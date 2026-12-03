@@ -1,0 +1,49 @@
+\import Arith.Nat
+\import Logic
+\import Paths
+
+\open Nat
+
+\func IsDiv (a b : Nat) : \Type =>
+  \Sigma (k : Nat) (a = b Nat.* k)
+
+\func IsPrime (n : Nat) : \Prop \elim n
+  | 0 => Empty
+  | 1 => Empty
+  | suc (suc m) =>
+    \Pi (k : Nat) ->
+        1 NatSemiring.< k ->
+        IsDiv (suc (suc m)) k ->
+        k = suc (suc m)
+
+\func product-not-prime
+  (p q : Nat)
+  (pp : IsPrime p)
+  (pq : IsPrime q)
+  (r : IsPrime (p Nat.* q)) : Empty
+\elim p, q
+  | suc (suc p'), suc (suc q') =>
+
+    \let p : Nat => suc (suc p')
+      | q : Nat => suc (suc q') | divp : IsDiv (p Nat.* q) p => (q, idp) \in -- p делит p*q (свидетель q)
+          \let eq : p = p Nat.* q
+          => r p (NatSemiring.suc<suc NatSemiring.zero<suc) divp \in -- из простоты произведения p*q следует p = p*q
+            \let lt0 : 1 NatSemiring.* p NatSemiring.< q NatSemiring.* p
+            => NatSemiring.<_*_positive-left
+                  {1} {q} {p}
+                  (NatSemiring.suc<suc NatSemiring.zero<suc)  -- 1 < q
+                  NatSemiring.zero<suc \in                    -- 0 < p, получаем 1*p < q*p
+              \let comm : q NatSemiring.* p = p NatSemiring.* q
+              => NatSemiring.*-comm {q} {p} \in               -- q*p = p*q
+                \let lt1 : p NatSemiring.< p NatSemiring.* q
+                => transport2 (NatSemiring.<)
+                      (NatSemiring.ide-left {p}) -- 1*p заменяем на p
+                      comm                      -- q*p заменяем на p*q
+                      lt0 \in                  -- получаем p < p*q
+                  \let lt : p NatSemiring.< p
+                  => transport (\lam x => p NatSemiring.< x) (inv eq) lt1 \in -- подставляем p вместо p*q, получаем p < p
+                    NatSemiring.<-irreflexive lt              -- противоречие
+  | 0, _ => pp      -- 0 не простое → противоречие из pp
+  | 1, _ => pp      -- 1 не простое → противоречие из pp
+  | _, 0 => pq      -- 0 не простое → противоречие из pq
+  | _, 1 => pq      -- 1 не простое → противоречие из pq

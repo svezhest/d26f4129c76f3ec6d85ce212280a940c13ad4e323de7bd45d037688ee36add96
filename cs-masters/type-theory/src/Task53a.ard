@@ -1,0 +1,124 @@
+-- ДЗ5, задача 3a.
+-- ASSUMED STATEMENT (определяющее свойство деления с остатком):
+--   Определить функции div и mod (деление натурального n на положительный делитель
+--   suc m) и доказать определяющее равенство
+--        div n (suc m) * suc m  +  mod n (suc m)  =  n
+--   а также ограничение на остаток  mod n (suc m) < suc m.
+--
+-- Реализуем divMod честным алгоритмом «вычитай делитель по одному с переносом
+-- счётчика остатка», структурной рекурсией по n, и доказываем оба свойства индукцией.
+
+\import Prelude
+\import Paths
+
+\open Nat (+, *)
+
+\data Empty
+\func absurd {A : \Type} (e : Empty) : A
+
+-- < на Nat.
+\data \infix 4 < (a b : Nat) \with
+  | 0, suc _ => z<s
+  | suc a, suc b => s<s (a < b)
+
+-- Один шаг divMod: по делителю d, текущему остатку r (всегда r <= d-1) и счётчику частного q.
+-- Возвращаем пару (частное, остаток).  step делает «r+1, если r ещё < d-1, иначе q+1 и r:=0».
+-- d здесь — это (suc m), то есть делитель >= 1; храним m = d-1.
+-- div и mod определены взаимной структурной рекурсией по n.
+-- Делитель равен (suc m); m хранит «d-1».  Остаток растёт 0..m, при достижении m
+-- частное увеличивается, остаток обнуляется.
+\func mod (n m : Nat) : Nat \elim n
+  | 0 => 0
+  | suc n => \case decEqNat (mod n m) m \with {
+      | yes _ => 0
+      | no _  => suc (mod n m)
+    }
+
+\func div (n m : Nat) : Nat \elim n
+  | 0 => 0
+  | suc n => \case decEqNat (mod n m) m \with {
+      | yes _ => suc (div n m)
+      | no _  => div n m
+    }
+
+-- Разрешимое равенство на Nat (нужно для ветвления step).
+\data Decide (A : \Type) | yes A | no (A -> Empty)
+\func zero/=suc {n : Nat} (p : 0 = suc n) : Empty | {n}, ()
+\func symN {a b : Nat} (p : a = b) : b = a | idp => idp
+\func predN (n : Nat) : Nat | 0 => 0 | suc n => n
+\func suc-injN {a b : Nat} (p : suc a = suc b) : a = b => path (\lam i => predN (p @ i))
+\func decEqNat (a b : Nat) : Decide (a = b) \elim a, b
+  | 0, 0 => yes idp
+  | 0, suc b => no (\lam p => zero/=suc p)
+  | suc a, 0 => no (\lam p => zero/=suc (symN p))
+  | suc a, suc b => \case decEqNat a b \with {
+    | yes e => yes (pmap suc e)
+    | no q => no (\lam p => q (suc-injN p))
+  }
+
+-- Вспомогательные равенства сложения/умножения, доказанные индукцией.
+\func +-suc (a b : Nat) : a + suc b = suc (a + b) | a, 0 => idp | a, suc b => pmap suc (+-suc a b)
+\func +-comm0 (a : Nat) : 0 + a = a | 0 => idp | suc a => pmap suc (+-comm0 a)
+-- suc a * b = a * b + b  (по индукции по b; * рекурсивно по правому аргументу).
+\func suc-mul (a b : Nat) : suc a * b = a * b + b \elim b
+  | 0 => idp
+  | suc b =>
+      suc a * suc b          ==< idp >==                    -- = suc a * b + suc a
+      suc a * b + suc a      ==< pmap (\lam t => t + suc a) (suc-mul a b) >==
+      (a * b + b) + suc a    ==< +-suc (a * b + b) a >==
+      suc ((a * b + b) + a)  ==< pmap suc (assoc-shuffle (a * b) b a) >==
+      suc ((a * b + a) + b)  ==< idp >==                    -- a * suc b = a*b + a
+      a * suc b + suc b      `qed
+  \where
+    \func assoc-shuffle (x y z : Nat) : (x + y) + z = (x + z) + y \elim y, z
+      | 0, 0 => idp
+      | 0, suc z => pmap suc (assoc-shuffle x 0 z)
+      | suc y, 0 => idp
+      | suc y, suc z => pmap suc (
+          (x + suc y) + z      ==< pmap (\lam t => t + z) (+-suc x y) >==
+          suc (x + y) + z      ==< suc-plus (x + y) z >==
+          suc ((x + y) + z)    ==< pmap suc (assoc-shuffle x y z) >==
+          suc ((x + z) + y)    ==< inv (suc-plus (x + z) y) >==
+          suc (x + z) + y      ==< pmap (\lam t => t + y) (inv (+-suc x z)) >==
+          (x + suc z) + y      `qed)
+    \func suc-plus (a b : Nat) : suc a + b = suc (a + b) \elim b
+      | 0 => idp
+      | suc b => pmap suc (suc-plus a b)
+
+-- ОПРЕДЕЛЯЮЩЕЕ СВОЙСТВО: div n m * (suc m) + mod n m = n.
+-- Делитель = suc m; инвариант поддерживается шагом step.
+\func zero-mul (b : Nat) : 0 * b = 0 \elim b
+  | 0 => idp
+  | suc b => zero-mul b
+
+-- Главная лемма: для пары p = (q, r) с инвариантом q*suc m + r = n
+-- следующий шаг step сохраняет инвариант на suc n.  Абстрагируем p, чтобы
+-- div(suc n) и mod(suc n) ссылались на ОДИН \case.
+\func step-prop (m q r : Nat) (n : Nat) (inv : q * suc m + r = n)
+  : (\case decEqNat r m \with { | yes _ => suc q | no _ => q }) * suc m
+  + (\case decEqNat r m \with { | yes _ => 0 | no _ => suc r }) = suc n
+  => \case decEqNat r m \as d
+          \return ( (\case d \with { | yes _ => suc q | no _ => q }) * suc m
+                  + (\case d \with { | yes _ => 0 | no _ => suc r }) = suc n)
+     \with {
+    | yes e =>
+        suc q * suc m + 0          ==< idp >==
+        suc q * suc m              ==< suc-mul q (suc m) >==
+        q * suc m + suc m          ==< pmap (\lam t => q * suc m + suc t) (symN e) >==
+        q * suc m + suc r          ==< symN (+-suc (q * suc m) r) >==
+        suc (q * suc m + r)        ==< pmap suc inv >==
+        suc n `qed
+    | no _ =>
+        q * suc m + suc r          ==< symN (+-suc (q * suc m) r) >==
+        suc (q * suc m + r)        ==< pmap suc inv >==
+        suc n `qed
+  }
+
+\func divModProp (n m : Nat) : div n m * suc m + mod n m = n \elim n
+  | 0 => zero-mul (suc m)
+  | suc n => step-prop m (div n m) (mod n m) n (divModProp n m)
+
+-- Конкретные проверки (вычисляются):
+\func ex-div-7-3 : div 7 2 = 2 => idp   -- 7 / 3 = 2  (делитель suc 2 = 3)
+\func ex-mod-7-3 : mod 7 2 = 1 => idp   -- 7 % 3 = 1
+\func ex-prop-7-3 : div 7 2 * 3 + mod 7 2 = 7 => idp

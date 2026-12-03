@@ -10,3 +10,9 @@
 [submodule "mhs/hackathon"]
 	path = mhs/hackathon
 	url = git@github.com:svezhest/vibecoded-hackathon.git
+[submodule "cs-masters/decentralized-systems/p2p-application-development-svezhest"]
+	path = cs-masters/decentralized-systems/p2p-application-development-svezhest
+	url = git@github.com:itmo-decentralized-systems/p2p-application-development-svezhest.git
+[submodule "cs-masters/decentralized-systems/smart-contracts-development-svezhest"]
+	path = cs-masters/decentralized-systems/smart-contracts-development-svezhest
+	url = git@github.com:itmo-decentralized-systems/smart-contracts-development-svezhest.git

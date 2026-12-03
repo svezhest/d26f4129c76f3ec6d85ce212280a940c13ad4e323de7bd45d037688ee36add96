@@ -1,0 +1,24 @@
+\import Arith.Nat
+\import Logic
+\import Paths
+
+\open Nat
+
+\func IsDiv (a b : Nat) : \Type => \Sigma (k : Nat) (a = b Nat.* k)
+
+\func IsPrime (n : Nat) : \Prop \elim n
+  | 0 => Empty
+  | 1 => Empty
+  | suc (suc m) => \Pi (k : Nat) -> 1 NatSemiring.< k -> IsDiv (suc (suc m)) k -> k = suc (suc m)
+
+\func two-divides-six : IsDiv 6 2 => (3, idp)
+
+\func six-not-prime : IsPrime 6 -> Empty
+  => \lam p =>
+      \let pf : 2 = 6 => p 2 (NatSemiring.suc<suc NatSemiring.zero<suc) two-divides-six
+      \in NatSemiring.<-irreflexive (
+        transport
+          (\lam x => 2 NatSemiring.< x)
+          (inv pf)
+          (NatSemiring.suc<suc (NatSemiring.suc<suc (NatSemiring.zero<suc {3})))
+      )

@@ -1,0 +1,13 @@
+\import Prelude
+
+\func factorial (n : Nat) : Nat \elim n
+  | 0 => suc zero
+  | suc k => (suc k) Nat.* (factorial k)
+
+\func Divides (d x : Nat) => \Sigma (q : Nat) (d Nat.* q = x)
+
+\data Positive (n : Nat) \elim n
+  | suc m => positive-suc
+
+\func factorial-divisible (n : Nat) (p : Positive n) : Divides n (factorial n) \elim n, p
+  | suc m, positive-suc => (factorial m, idp)

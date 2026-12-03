@@ -1,0 +1,108 @@
+\import Arith.Nat
+\import Arith.Prime
+\import Logic
+\import Paths
+\import Paths.Meta
+\import Algebra.Meta
+\import Algebra.Monoid
+\import Algebra.Monoid.Prime
+
+\open Nat
+\open NatSemiring (<-irreflexive, <-transitive, <_+-left, zero<suc, suc<suc)
+\open Monoid(Inv, LDiv)
+
+-- Докажите, что для любых двух простых чисел, больших двойки, их сумма не является простым числом.
+-- решение: покажем
+
+\func even-not-prime (n : Nat) (gt2 : 2 NatSemiring.< n) (div2 : LDiv 2 n) (pr : Prime n) : Empty =>
+-- в библиотечной делимости LDiv:
+-- div2.inv-right : 2 Nat.* div2.inv = n
+  \case pr.isIrr (inv div2.inv-right) \with {
+-- простота влечет необратимость: n = x*y => Inv x || Inv y
+    | byLeft (i2 : Inv 2) =>
+-- может ли быть обратимо число (в Nat <=> 1) 2?
+      \case transport
+        (\lam z => 2 Nat.* z = 1)
+        (natUnit i2.inv-right)
+-- лемма Arith.Nat.natUnit {n m : Nat} (n * m = 1) : m = 1
+-- natUnit i2.inv-right : i2.inv = 1
+        i2.inv-right \with { }
+-- i2.inv-right : 2 * i2.inv = 1
+-- подстановка transport 2 * 1 = 1 => absurd; ex falso
+    | byRight (iDiv : Inv div2.inv) =>
+-- может ли быть обратимо (в Nat <=> 1) div2.inv?
+      <-irreflexive (transport
+        (\lam z => 2 NatSemiring.< z)
+        (inv div2.inv-right *> pmap (2 Nat.*) (natUnit iDiv.inv-left))
+-- inv div2.inv-right : n = 2 * d
+-- natUnit iDiv.inv-left : div2.inv (оно же d) = 1
+-- pmap ... : 2 * d = 2, потом транзитивность *>
+        gt2)
+-- подстановка transport 2 < 2
+  }
+
+\func Odd (n : Nat) : \Type => \Sigma (k : Nat) (n = 2 Nat.* k + 1)
+
+\func not-div2-is-odd (p : Nat) (h : Not (LDiv 2 p)) : Odd p \elim p
+  | 0 => \case h (LDiv.make 0 idp) \with { }
+-- LDiv 2 0 населено через LDiv.make 0 idp, а заявлено обратное в h
+  | 1 => (0, idp)
+-- дает Odd 2*0+1
+  | suc (suc zero) => \case h (LDiv.make 1 idp) \with { }
+-- 2 делит 2, как и 0 ранее
+  | suc (suc (suc m)) =>
+    \case (suc (suc (suc m))) Nat.mod 2 \as r, idp : (suc (suc (suc m))) Nat.mod 2 = r \with {
+      | zero, pr =>
+-- pr -- доказательство p mod 2 = zero
+-- обозначим p mod 2 за R, p div 2 за D
+        \case h (LDiv.make ((suc (suc (suc m))) Nat.div 2)
+          (inv (
+            inv (Nat.divModProp (suc (suc (suc m))) 2)
+-- p = 2 * D + R
+            *> pmap (\lam x => 2 Nat.* ((suc (suc (suc m))) Nat.div 2) + x) pr
+-- \x . 2 * D + x применяем к равенству R = zero
+-- 2 * D + R = 2 * D + zero
+            )
+-- 2 * D = p противоречит h
+          )) \with { }
+      | suc zero, pr =>
+        ((suc (suc (suc m))) Nat.div 2,
+          inv (Nat.divModProp (suc (suc (suc m))) 2) *> pmap (\lam x => 2 Nat.* ((suc (suc (suc m))) Nat.div 2) + x) pr)
+-- та же схема теперь приводит к p = 2 * D + 1, а это Odd
+    }
+
+\func odd+odd-div2 (p q : Nat) (hp : Odd p) (hq : Odd q) : LDiv 2 (p + q) =>
+  LDiv.make (hp.1 + hq.1 + 1) (inv (rewrite (hp.2, hq.2) equation))
+-- произошла магия arend!
+-- (2*kp+1) + (2*kq+1) = 2*(kp+kq+1), т.к. Nat -- CSemiring
+
+\lemma sum-gt2 (p q : Nat) (gt2p : 2 NatSemiring.< p) (gt2q : 2 NatSemiring.< q) : 2 NatSemiring.< (p + q) =>
+  <-transitive gt2p (
+-- по транзитивности: 2 < p < p + q
+    transport
+        (\lam x => p NatSemiring.< x)
+        (NatSemiring.+-comm {q} {p})
+        (<_+-left p (
+-- по монотонности Nat.+ и положительности q получаем p < p + q
+          <-transitive
+-- 0 < 1 < 2 < q
+              zero<suc
+              (<-transitive (suc<suc zero<suc) gt2q))
+-- 1 < 2 < q
+        )
+  )
+
+\func sum-primes-not-prime (p q : Nat) (pp : Prime p) (pq : Prime q)
+  (gt2p : 2 NatSemiring.< p) (gt2q : 2 NatSemiring.< q)
+  (r : Prime (p Nat.+ q)) : Empty =>
+-- достаточно показать что p + q -- четное число > 2
+  \let
+    | nd2p : Not (LDiv 2 p) => \lam d => even-not-prime p gt2p d pp
+-- показываем Not (LDiv 2 p) от противного
+    | nd2q : Not (LDiv 2 q) => \lam d => even-not-prime q gt2q d pq
+-- здесь подстановки уже тривиальные. все сложное позади
+    | odd-p : Odd p => not-div2-is-odd p nd2p
+    | odd-q : Odd q => not-div2-is-odd q nd2q
+    | div2 : LDiv 2 (p + q) => odd+odd-div2 p q odd-p odd-q
+    | gt2 : 2 NatSemiring.< (p + q) => sum-gt2 p q gt2p gt2q
+  \in even-not-prime (p + q) gt2 div2 r

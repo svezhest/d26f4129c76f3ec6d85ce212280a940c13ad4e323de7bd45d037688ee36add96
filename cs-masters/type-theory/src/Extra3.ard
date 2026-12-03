@@ -1,0 +1,31 @@
+\import Algebra.Group
+\import Algebra.Group.Category
+\import Algebra.Group.QuotientProperties
+\import Algebra.Group.Sub
+\import Equiv
+\import Function
+
+-- Extra 3: First Isomorphism Theorem.
+-- For a group homomorphism f : G -> H the induced map
+--   univ : G / (ker f) -> H
+-- is always injective (a monomorphism), and if f is surjective it is also
+-- surjective, hence G / (ker f) is isomorphic to im f (= H when f is onto).
+--
+-- We make the statement explicit: the conclusion is exactly
+--   univ.isIsomorphism = (\Sigma (isInj univ.func) (isSurj univ.func)),
+-- so the type cannot be vacuously inhabited -- it really asserts the iso.
+
+-- The canonical induced homomorphism G / ker f -> H.
+\func induced (G H : Group) (f : GroupHom G H) : GroupHom (G // f.Kernel) H =>
+  FirstIsomorphismTheorem.univ {\new FirstIsomorphismTheorem G H f}
+
+-- Always injective: the induced map out of G/ker f is a monomorphism.
+\func induced-mono (G H : Group) (f : GroupHom G H) : isInj (GroupHom.func {induced G H f}) =>
+  FirstIsomorphismTheorem.univKer-mono {\new FirstIsomorphismTheorem G H f}
+
+-- Full theorem: f surjective => induced map is an isomorphism.
+\func first-iso-thm (G H : Group) (f : GroupHom G H) (surj : isSurj f.func)
+  : GroupHom.isIsomorphism {induced G H f} =>
+  \let | thm => \new FirstIsomorphismTheorem G H f
+  \in (FirstIsomorphismTheorem.univKer-mono {thm},
+       FirstIsomorphismTheorem.univKer-epi {thm} surj)

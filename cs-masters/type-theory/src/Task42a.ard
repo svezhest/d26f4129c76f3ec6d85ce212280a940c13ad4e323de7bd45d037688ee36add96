@@ -1,0 +1,8 @@
+\import Arith.Nat
+\import Paths
+\open Nat
+
+\func IsDiv (p x : Nat) : \Type => \Sigma (q : Nat) (p Nat.* q = x)
+
+\func div6-div3 (x : Nat) (d : IsDiv 6 x) : IsDiv 3 x =>
+  (2 Nat.* d.1, inv (NatSemiring.*-assoc {3} {2} {d.1}) *> d.2)

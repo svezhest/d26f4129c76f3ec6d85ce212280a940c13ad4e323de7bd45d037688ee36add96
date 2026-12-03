@@ -1,0 +1,23 @@
+-- HW6.10: Surjective functions on quotients and AC
+--
+-- Using AC, show that any surjective function between quotient sets
+-- has a partial inverse (section).
+--
+-- Given f : Quotient R → Quotient Q that is surjective,
+-- AC gives a choice function selecting a preimage for each q : Quotient Q,
+-- which assembles into a section s with f(s(q)) = q.
+
+\import Logic
+\import Logic.Classical
+\import Paths
+\import Relation.Equivalence
+\import Set
+\import Function
+
+\func surjective-section-AC
+  {A B : \Type} {R : A -> A -> \Type} {Q : B -> B -> \Type}
+  (surj : Quotient R -> Quotient Q)
+  (isSurj : isSurj surj)
+  : TruncP (\Sigma (s : Quotient Q -> Quotient R) (\Pi (q : Quotient Q) -> surj (s q) = q))
+  => TruncP.map (achoice (\lam q => \Sigma (x : Quotient R) (surj x = q)) (\lam q => isSurj q))
+    (\lam h => (\lam x => (h x).1, \lam x => (h x).2))

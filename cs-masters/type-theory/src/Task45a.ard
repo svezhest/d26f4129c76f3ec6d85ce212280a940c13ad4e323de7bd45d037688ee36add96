@@ -1,0 +1,25 @@
+\import Arith.Nat
+\import Logic
+\import Paths
+\open Nat
+
+\func fact (n : Nat) : Nat \elim n
+  | 0 => 1
+  | suc n' => suc n' Nat.* fact n'
+
+\func IsFact (n : Nat) : \Type => \Sigma (k : Nat) (fact k = n)
+
+\func IsFact-fact (n : Nat) : IsFact (fact n) => (n, idp)
+
+\func fact-large (k' n : Nat) (eq : suc (suc (suc (suc k'))) Nat.* n = 3) : Empty \elim n
+  | 0 => \case eq
+  | suc n' => \case eq
+
+\func fact-ne-3 (k : Nat) (eq : fact k = 3) : Empty \elim k
+  | 0 => \case eq
+  | 1 => \case eq
+  | 2 => \case eq
+  | 3 => \case eq
+  | suc (suc (suc (suc k'))) => fact-large k' (fact (suc (suc (suc k')))) eq
+
+\func not-IsFact-3 (h : IsFact 3) : Empty => fact-ne-3 h.1 h.2

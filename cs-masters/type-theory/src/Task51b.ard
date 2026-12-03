@@ -1,0 +1,36 @@
+-- ДЗ5, задача 1b.
+-- ASSUMED STATEMENT (стандартная задача на propositional equality / транспорт):
+--   Доказать симметричность и транзитивность пропозиционального равенства,
+--   а также конгруэнтность (pmap для функции двух аргументов) и
+--   обобщённый транспорт (J-подобный transport), не пользуясь готовыми inv/*>.
+--   Здесь равенство задаётся встроенным \data = из Prelude (рефлексивность = idp).
+--
+-- Всё доказывается на голом сопоставлении с idp (индукция по доказательству равенства = путь J).
+
+\import Prelude  -- = , idp, Path, transport, coe
+
+-- Симметрия: a = b -> b = a.  Доказываем сопоставлением с idp:
+-- если путь равен idp, то a и b совпадают синтаксически, и idp : a = a подходит.
+\func sym {A : \Type} {a b : A} (p : a = b) : b = a
+  | idp => idp
+
+-- Транзитивность: a = b -> b = c -> a = c.
+\func trans {A : \Type} {a b c : A} (p : a = b) (q : b = c) : a = c
+  | idp, q => q
+
+-- Конгруэнтность одного аргумента (pmap):
+\func ap {A B : \Type} (f : A -> B) {a a' : A} (p : a = a') : f a = f a'
+  | f, idp => idp
+
+-- Конгруэнтность двух аргументов:
+\func ap2 {A B C : \Type} (f : A -> B -> C) {a a' : A} {b b' : B}
+          (p : a = a') (q : b = b') : f a b = f a' b'
+  | f, idp, idp => idp
+
+-- Обобщённый transport (частный случай J): перенос доказательства P a в P b вдоль a = b.
+\func tr {A : \Type} (P : A -> \Type) {a b : A} (p : a = b) (x : P a) : P b
+  | P, idp, x => x
+
+-- Проверка согласованности: trans p (sym p) = idp (groupoid-закон), на idp очевидно.
+\func trans-sym {A : \Type} {a b : A} (p : a = b) : trans p (sym p) = idp
+  | idp => idp

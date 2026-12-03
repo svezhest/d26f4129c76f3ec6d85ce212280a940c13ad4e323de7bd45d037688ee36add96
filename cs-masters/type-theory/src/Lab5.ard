@@ -1,0 +1,102 @@
+-- Лабораторная работа №5.
+-- Доказать, что любая положительная простая дробь представима десятичной
+-- дробью с периодической дробной частью. Например, 1/7 = 0.(142857).
+
+\import Arith.Fin
+\import Arith.Nat
+\import Logic
+\import Logic.Meta
+\import Paths
+\import Set.Fin.Pigeonhole
+\import Order.LinearOrder
+\open Nat
+\open NatSemiring (<)
+
+-- "деление столбиком" дроби p/D: всё состояние процесса -- это текущий остаток r.
+-- rem -- это n-кратная итерация одного шага деления из стартового остатка r0.
+\func rem (D r0 : Nat) (n : Nat) : Nat \elim n
+-- 0 шагов: остаток ещё не менялся
+  | 0 => r0
+-- один шаг f(r) = (10*r) mod D: дописали к остатку ноль и взяли остаток по D
+  | suc n => (10 Nat.* rem D r0 n) Nat.mod D
+
+-- (n+1)-я цифра после запятой: тот же 10*остаток, но div D вместо mod D
+\func digit (D r0 n : Nat) : Nat => (10 Nat.* rem D r0 n) Nat.div D
+
+-- ДЕТЕРМИНИРОВАННОСТЬ: m+k шагов из r0 = k шагов из остатка, уже добытого за m шагов.
+-- идея: будущее зависит только от текущего остатка, а не от пути к нему.
+\func shift (D r0 m k : Nat) : rem D r0 (m Nat.+ k) = rem D (rem D r0 m) k \elim k
+-- k=0: обе стороны = rem D r0 m
+  | 0 => idp
+-- внешний шаг f одинаков слева и справа; pmap протаскивает гипотезу индукции под f
+  | suc k => pmap (\lam x => (10 Nat.* x) Nat.mod D) (shift D r0 m k)
+
+-- совпали остатки в i и j (c) => совпадут и после любого общего сдвига +k.
+\func rem-per (D r0 i j : Nat) (c : rem D r0 i = rem D r0 j) (k : Nat)
+  : rem D r0 (i Nat.+ k) = rem D r0 (j Nat.+ k)
+  =>
+-- rem(i+k) = rem_{из rem i}(k)   -- развернули левую часть детерминированностью
+    shift D r0 i k
+-- = rem_{из rem j}(k)            -- заменили стартовый остаток rem i на rem j по c
+    *> pmap (\lam x => rem D x k) c
+-- = rem(j+k)                     -- свернули правую часть обратно (inv детерминированности)
+    *> inv (shift D r0 j k)
+
+-- цифра -- функция остатка, поэтому равенство остатков переносится на цифры.
+-- pmap по \r. (10*r) div D протягивает rem-per на digit.
+\func digit-per (D r0 i j : Nat) (c : rem D r0 i = rem D r0 j) (k : Nat)
+  : digit D r0 (i Nat.+ k) = digit D r0 (j Nat.+ k)
+  => pmap (\lam r => (10 Nat.* r) Nat.div D) (rem-per D r0 i j c k)
+
+-- КОНЕЧНОСТЬ пространства состояний: любой остаток < D.
+\func rem-bound (D r0 : Nat) (D/=0 : D /= 0) (r0<D : r0 < D) (n : Nat) : rem D r0 n < D \elim n
+-- 0 шагов: остаток = r0, а r0 < D дано
+  | 0 => r0<D
+-- suc n: остаток -- это _ mod D; лемма Arith.Nat.mod<right {n m} (m/=0 : m /= 0) : n mod m < m
+  | suc n => mod<right {10 Nat.* rem D r0 n} D/=0
+
+-- ИТОГ: дробь p/D (D/=0) даёт периодическую десятичную запись --
+-- есть позиции i < j, с которых цифры повторяются при любом сдвиге k.
+\func decimal-periodic (p D : Nat) (D/=0 : D /= 0)
+  : ∃ (i j : Nat) (i < j) (\Pi (k : Nat) -> digit D (p Nat.mod D) (i Nat.+ k) = digit D (p Nat.mod D) (j Nat.+ k))
+  => \let
+-- стартовый остаток = дробная часть числителя p
+       | r0 => p Nat.mod D
+-- r0 < D по той же mod<right -- база для rem-bound
+       | r0<D : r0 < D => mod<right {p} {D} D/=0
+-- g t := остаток на шаге t, упакованный в Fin D (граница -- из rem-bound).
+-- toFin (k : Nat) (k < n) : Fin n
+       | g (t : Fin (suc D)) : Fin D => toFin (rem D r0 t) (rem-bound D r0 D/=0 r0<D t)
+-- ПРИНЦИП ДИРИХЛЕ: suc D шагов (0..D) в D ячейках => два шага дают один остаток.
+-- pigeonhole-fin {n m} (f : Fin m -> Fin n) (n < m) : ∃ (i j) (i /= j) (f i = f j); id<suc : D < suc D
+     \in \case pigeonhole-fin g id<suc \with {
+-- inP распаковывает ∃: a, b -- позиции, a/=b -- различны, gab : g a = g b
+       | inP (a, b, a/=b, gab) =>
+         \let
+-- снимаем обёртку Fin: g a = g b  =>  rem a = rem b (как Nat).
+-- toFin=id : toFin k p = {Nat} k -- обрамляем gab им с двух сторон, убирая toFin
+           | coin : rem D r0 a = rem D r0 b =>
+                 inv toFin=id
+               *> gab
+               *> toFin=id
+-- осталось упорядочить совпавшие позиции a, b в i < j.
+-- LinearOrder.trichotomy x y : less | equals | greater
+         \in \case LinearOrder.trichotomy a b \with {
+-- a < b: пара (a, b) + периодичность цифр от coin
+           | less a<b => inP (a, b, a<b, digit-per D r0 a b coin)
+-- a = b невозможно: противоречит a/=b (fin_nat-inj : равенство в Nat => равенство Fin)
+           | equals a=b => absurd (a/=b (fin_nat-inj a=b))
+-- b < a: симметрично, пара (b, a), coin переворачиваем inv
+           | greater b<a => inP (b, a, b<a, digit-per D r0 b a (inv coin))
+         }
+     }
+
+-- ПРОВЕРКА на 1/7 = 0.(142857): цифры вычисляются, каждое равенство закрывает idp
+-- (обе стороны имеют одну нормальную форму -- arend сам считает digit 7 (1 mod 7) k и сверяет).
+\func ex-1/7-digits
+  : \Sigma (digit 7 (1 Nat.mod 7) 0 = 1) (digit 7 (1 Nat.mod 7) 1 = 4) (digit 7 (1 Nat.mod 7) 2 = 2)
+           (digit 7 (1 Nat.mod 7) 3 = 8) (digit 7 (1 Nat.mod 7) 4 = 5) (digit 7 (1 Nat.mod 7) 5 = 7)
+  => (idp, idp, idp, idp, idp, idp)
+
+-- период длины 6: остаток на шаге 0 совпал с остатком на шаге 6 (цикл замкнулся) -- снова idp
+\func ex-1/7-period : rem 7 (1 Nat.mod 7) 0 = rem 7 (1 Nat.mod 7) 6 => idp

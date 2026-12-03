@@ -1,0 +1,50 @@
+-- ДЗ5, задача 3b.
+-- ASSUMED STATEMENT (ограниченность остатка):
+--   Для деления на положительный делитель (suc m) остаток строго меньше делителя:
+--        mod n (suc m) < suc m   для всех n.
+--   (Это второе из двух свойств деления с остатком; первое — divModProp в задаче 3a.)
+--
+-- Используем div/mod из задачи 3a.  Доказываем индукцией по n, поддерживая
+-- более сильный инвариант  mod n m <= m  (т.е. mod n m < suc m).
+
+\import Prelude
+\import Paths
+\import Task53a (mod, decEqNat, Decide, yes, no, Empty, absurd)
+
+-- <= на Nat.
+\data \infix 4 <= (a b : Nat) \with
+  | 0, _ => z<=n
+  | suc a, suc b => s<=s (a <= b)
+
+\func <=-refl (n : Nat) : n <= n \elim n
+  | 0 => z<=n
+  | suc n => s<=s (<=-refl n)
+
+-- 0 не равно suc (из mod n m = m в ветке "yes" мы получаем mod = m).
+-- Инвариант: mod n m <= m.
+\func mod<=m (n m : Nat) : mod n m <= m \elim n
+  | 0 => z<=n
+  | suc n => \case decEqNat (mod n m) m \as d
+                  \return (\case d \with { | yes _ => 0 | no _ => suc (mod n m) }) <= m
+             \with {
+    | yes _ => z<=n
+    | no q  =>
+        -- mod n m <= m и mod n m /= m, значит mod n m < m, т.е. suc (mod n m) <= m.
+        lt-of-le-ne (mod n m) m (mod<=m n m) q
+  }
+  \where {
+    -- a <= b и a /= b  =>  suc a <= b.
+    \func lt-of-le-ne (a b : Nat) (le : a <= b) (ne : a = b -> Empty) : suc a <= b \elim a, b, le
+      | 0, 0, z<=n => absurd (ne idp)
+      | 0, suc b, z<=n => s<=s z<=n
+      | suc a, suc b, s<=s le => s<=s (lt-of-le-ne a b le (\lam e => ne (pmap suc e)))
+  }
+
+-- Итоговое утверждение: mod n (suc m) < suc m, где < определяем как suc a <= b.
+\func \infix 4 < (a b : Nat) => suc a <= b
+
+\func mod<suc (n m : Nat) : mod n m < suc m => s<=s (mod<=m n m)
+
+-- Проверки:
+\func ex-mod-7-3-lt : mod 7 2 < 3 => s<=s (s<=s z<=n)   -- 1 < 3
+\func ex-mod-5-2-lt : mod 5 1 < 2 => s<=s (s<=s z<=n)   -- 5 mod 2 = 1 < 2

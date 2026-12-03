@@ -1,0 +1,11 @@
+\import Arith.Nat
+\import Paths
+
+\open Nat
+
+\func Divides (d x : Nat) => \Sigma (q : Nat) (d Nat.* q = x)
+
+\func div-trans (x y z : Nat) (p : Divides x y) (q : Divides y z) : Divides x z
+  => \let | k => p.1 | eq1 : x Nat.* k = y => p.2
+          | m => q.1 | eq2 : y Nat.* m = z => q.2
+        \in (k Nat.* m, inv (NatSemiring.*-assoc {x} {k} {m}) *> pmap (\lam y => y Nat.* m) eq1 *> eq2)

@@ -1,0 +1,86 @@
+-- HW 7.2: Linear logic class with connectives and inference rules.
+\import Logic
+
+\class Linear
+  | Prop : \Type
+  | tensor : Prop -> Prop -> Prop
+  | with-conn : Prop -> Prop -> Prop
+  | plus : Prop -> Prop -> Prop
+  | lolly : Prop -> Prop -> Prop
+  | bang : Prop -> Prop
+  | \infix 4 |- : Prop -> Prop -> \Type
+  | id-rule (a : Prop) : a |- a
+  | cut-rule {a b c : Prop} : (a |- b) -> (b |- c) -> (a |- c)
+  -- (&) — additive conjunction: shares context
+  | with-intro {ctx a b : Prop} : (ctx |- a) -> (ctx |- b) -> (ctx |- with-conn a b)
+  | with-elim-l {a b : Prop} : with-conn a b |- a
+  | with-elim-r {a b : Prop} : with-conn a b |- b
+  -- (⊗) — multiplicative conjunction
+  | tensor-proj-l-bang {a b : Prop} : tensor (bang a) (bang b) |- bang a
+  | tensor-proj-r-bang {a b : Prop} : tensor (bang a) (bang b) |- bang b
+  | tensor-intro-bang {a b : Prop} : bang a |- lolly (bang b) (tensor (bang a) (bang b))
+  -- Введение ⊗ из общего контекста. Контекст разрешено дублировать ТОЛЬКО потому,
+  -- что обе посылки помечены (!), т.е. неограниченно воспроизводимы. Для голых a, b
+  -- такого правила в линейной логике нет (это и есть содержание п. 7.2.g).
+  | tensor-intro {ctx a b : Prop} : (ctx |- bang a) -> (ctx |- bang b) -> (ctx |- tensor (bang a) (bang b))
+  -- (⊕) — additive disjunction
+  | plus-intro-l {a b : Prop} : a |- plus a b
+  | plus-intro-r {a b : Prop} : b |- plus a b
+  | plus-elim {a b c : Prop} : (a |- c) -> (b |- c) -> (plus a b |- c)
+  -- (-o)
+  | lolly-app {a b : Prop} : tensor (lolly a b) a |- b
+  -- (!)
+  | bang-elim {a : Prop} : bang a |- a
+  | bang-duplicate {a : Prop} : bang a |- tensor (bang a) (bang a)
+
+-- 7.2.a: introduction of ∧ via (&)
+\func and-intro-with {L : Linear} {ctx a b : L.Prop}
+                     (pa : ctx L.|- a) (pb : ctx L.|- b) : ctx L.|- L.with-conn a b
+  => with-intro pa pb
+
+-- 7.2.b: elimination of ∧ via (&)
+\func and-elim-l-with {L : Linear} {a b : L.Prop} : L.with-conn a b L.|- a => with-elim-l
+\func and-elim-r-with {L : Linear} {a b : L.Prop} : L.with-conn a b L.|- b => with-elim-r
+
+-- 7.2.c: introduction of ∧ via (! ⊗). Из двух доказательств ctx ⊢ !a и ctx ⊢ !b
+-- собираем ctx ⊢ !a ⊗ !b. Это и есть правило введения конъюнкции в кодировке !a⊗!b.
+\func and-intro-bang-tensor {L : Linear} {ctx a b : L.Prop}
+                            (pa : ctx L.|- L.bang a) (pb : ctx L.|- L.bang b)
+  : ctx L.|- L.tensor (L.bang a) (L.bang b)
+  => tensor-intro pa pb
+
+-- 7.2.d: elimination of ∧ via (! ⊗): project to either side, then bang-elim.
+\func and-elim-l-bang-tensor {L : Linear} {a b : L.Prop}
+  : L.tensor (L.bang a) (L.bang b) L.|- a
+  => cut-rule tensor-proj-l-bang bang-elim
+\func and-elim-r-bang-tensor {L : Linear} {a b : L.Prop}
+  : L.tensor (L.bang a) (L.bang b) L.|- b
+  => cut-rule tensor-proj-r-bang bang-elim
+
+-- 7.2.e: introduction of ∨ via (! ⊕). First bang the witness, then inject.
+\func or-intro-l-bang-plus {L : Linear} {a b : L.Prop}
+  : L.bang a L.|- L.plus (L.bang a) (L.bang b)
+  => plus-intro-l
+\func or-intro-r-bang-plus {L : Linear} {a b : L.Prop}
+  : L.bang b L.|- L.plus (L.bang a) (L.bang b)
+  => plus-intro-r
+
+-- 7.2.f: elimination of ∨ via (! ⊕).
+\func or-elim-bang-plus {L : Linear} {a b c : L.Prop}
+                        (h1 : L.bang a L.|- c) (h2 : L.bang b L.|- c)
+  : L.plus (L.bang a) (L.bang b) L.|- c
+  => plus-elim h1 h2
+
+-- 7.2.g: Where (&) and (! ⊗) differ.
+--
+-- KEY: `a & b` shares one context — you can extract a or b but not both.
+-- `!a ⊗ !b` is a real pair of (duplicable) resources — both can be used.
+--
+-- In a resource interpretation (e.g. phase semantics) with finite resources:
+--   `a & b` is a "menu" — choose one dish.
+--   `a ⊗ b` is two dishes simultaneously.
+--   `!a` is unlimited dishes of type a.
+--
+-- Hence in linear logic `a & b ⊬ a ⊗ b` (you cannot duplicate the resource)
+-- but `!a ⊗ !b ⊢ a & b` (you can serve either from unlimited supply).
+\func difference-with-vs-tensor : \Sigma => ()

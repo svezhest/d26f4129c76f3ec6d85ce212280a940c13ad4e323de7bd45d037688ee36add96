@@ -1,0 +1,409 @@
+\import Arith.Nat
+\import Arith.Int
+\import Arith.Prime
+\import Data.Fin
+\import Data.Array
+\import Algebra.Monoid
+\import Algebra.Group
+\import Algebra.Ring
+\import Algebra.Meta
+\import Algebra.Monoid.GCD
+\import Algebra.Domain.Bezout
+\import Algebra.Domain.Euclidean
+\import Set.Fin
+\import Data.Or
+\import Logic
+\import Logic.Meta
+\import Function.Meta
+\import Meta
+\import Order.LinearOrder
+\import Order.StrictOrder
+\import Order.PartialOrder
+\import Order.Lattice
+\import Paths
+\import Paths.Meta
+\open Nat
+\open Monoid(LDiv,BigProd)
+
+-- Extra 4: Gödel β function
+-- β(b, c, i) = b mod (1 + (i+1) * c)
+--
+-- Theorem: For any a_0, ..., a_n, there exist b, c such that β(b,c,i) = a_i for all i ≤ n.
+
+\func beta (b c i : Nat) : Nat => b Nat.mod (suc (suc i Nat.* c))
+
+\func factorial (n : Nat) : Nat
+  | 0 => 1
+  | suc n => suc n Nat.* factorial n
+
+-- Lemma: gcd(1, c) = 1 for all c
+\func gcd-1-c (c : Nat) : NatEuclidean.gcd 1 c = 1
+  => \let | g : GCD 1 c (NatEuclidean.gcd 1 c) => NatEuclidean.gcd-isGCD 1 c
+        \in natAssociates-areEqual g.gcd|val1 (g.gcd-univ 1 (LDiv.make 1 idp) (LDiv.make c NatSemiring.ide-left))
+
+-- Key lemma: gcd(1 + i*c, c) = 1 for all i, c
+\func gcd-suc-ic-c (i c : Nat) : NatEuclidean.gcd (suc (i Nat.* c)) c = 1
+  => \let
+       | h1 : NatEuclidean.gcd (suc (i Nat.* c)) c = NatEuclidean.gcd 1 c
+         => rewrite (NatSemiring.*-comm {i} {c}) (nat_gcd_sum 1 c i)
+     \in h1 *> gcd-1-c c
+
+-- ====================================================================
+-- Bridge lemma: from Int divisibility to a Nat modular equality.
+-- If (pos m) | (pos x - pos a) over Int and a < m, then x mod m = a.
+-- ====================================================================
+
+\lemma bridge {m x a : Nat} (a<m : a < m) (d : LDiv {IntRing} (pos m) (pos x - pos a))
+  : x Nat.mod m = a \elim m
+  | 0 => absurd (\case a<m)
+  | suc m' =>
+    \let
+      | mm : Nat => suc m'
+      -- divMod for pos x over modulus mm (Nat side, lifted to Int via natDivModProp)
+      | q : Int => IntEuclidean.div (pos x) mm
+      | r : Nat => IntEuclidean.mod (pos x) mm
+      | r<mm : r < mm => IntEuclidean.natMod<right (pos x) m'
+      | r=xmod : r = x Nat.mod mm => IntEuclidean.natMod=mod x mm
+      -- pos mm * q + r = pos x
+      | eq1 : pos mm * q + pos r = pos x => IntEuclidean.natDivModProp (pos x) m'
+      -- d : pos mm * d.inv = pos x - pos a, so pos x = pos mm * d.inv + pos a
+      | eq2 : pos mm * d.inv + pos a = pos x =>
+          pmap (`+ pos a) d.inv-right *> (Ring.+-assoc {IntRing} {pos x} {negative (pos a)} {pos a} *> pmap (pos x +) (IntRing.negative-left {pos a}) *> Ring.zro-right {IntRing} {pos x})
+      -- combine: pos mm * q + r = pos mm * d.inv + a
+      | comb : pos mm * q + pos r = pos mm * d.inv + pos a => eq1 *> inv eq2
+      | runiq : r = a => IntEuclidean.mod-unique {q} {d.inv} r<mm a<m comb
+    \in inv r=xmod *> runiq
+
+-- ====================================================================
+-- The construction: M = max a, c = (n+1)! * (M+1), moduli m_i = 1+(i+1)c.
+-- ====================================================================
+
+-- maximum element of the array
+\func nmax (x y : Nat) : Nat \elim x, y
+  | 0, y => y
+  | suc x, 0 => suc x
+  | suc x, suc y => suc (nmax x y)
+
+\lemma nmax-left {x y : Nat} : x <= nmax x y \elim x, y
+  | 0, y => zero<=_
+  | suc x, 0 => <=-refl
+  | suc x, suc y => suc<=suc nmax-left
+
+\lemma nmax-right {x y : Nat} : y <= nmax x y \elim x, y
+  | 0, y => <=-refl
+  | suc x, 0 => zero<=_
+  | suc x, suc y => suc<=suc nmax-right
+
+\func arrMax {n : Nat} (a : Array Nat n) : Nat \elim n
+  | 0 => 0
+  | suc n => nmax (a 0) (arrMax (\lam j => a (suc j)))
+
+\lemma arrMax-bound {n : Nat} (a : Array Nat n) (i : Fin n) : a i <= arrMax a \elim n, i
+  | suc n, 0 => nmax-left
+  | suc n, suc i => arrMax-bound (\lam j => a (suc j)) i <=∘ nmax-right
+
+-- modulus base c and moduli
+\func cval (n : Nat) (a : Array Nat (suc n)) : Nat => factorial (suc n) Nat.* suc (arrMax a)
+
+\func md (n : Nat) (a : Array Nat (suc n)) (i : Fin (suc n)) : Nat => suc (suc i Nat.* cval n a)
+
+-- ====================================================================
+-- Number theory for pairwise coprimality of moduli (all over Nat).
+-- ====================================================================
+
+-- gcd(x,c)=1 ; if g | x then gcd(g,c)=1
+\lemma gcd-divisor-coprime {g x c : Nat} (g|x : LDiv g x) (xc : NatEuclidean.gcd x c = 1)
+  : NatEuclidean.gcd g c = 1
+  => \let
+       | G : GCD g c (NatEuclidean.gcd g c) => NatEuclidean.gcd-isGCD g c
+       -- gcd(g,c) | x  (via g) and | c, so divides gcd(x,c)=1
+       | h|x : LDiv (NatEuclidean.gcd g c) x => LDiv.trans G.gcd|val1 g|x
+       | XC : GCD x c 1 => transport (GCD x c) xc (NatEuclidean.gcd-isGCD x c)
+       | h|1 : LDiv (NatEuclidean.gcd g c) 1 => XC.gcd-univ (NatEuclidean.gcd g c) h|x G.gcd|val2
+     \in natAssociates-areEqual h|1 (LDiv.make _ NatSemiring.ide-left)
+
+-- d | factorial k  for  1 <= d <= k
+\func div-factorial {d k : Nat} (d>=1 : 1 <= d) (d<=k : d <= k) : LDiv d (factorial k) \elim k
+  | 0 => absurd (<-irreflexive (suc_<=_< (d>=1 <=∘ d<=k)))
+  | suc k => \case <=-dec d (suc k) d<=k \with {
+    | inl d<sk => LDiv.factor-right {NatSemiring} {d} {suc k} {factorial k} (div-factorial d>=1 (<_suc_<= d<sk))
+    | inr d=sk => transport (\lam z => LDiv z (factorial (suc k))) (inv d=sk)
+        (LDiv.factor-left {NatSemiring} {suc k} {suc k} {factorial k} LDiv.id-div)
+  }
+  \where {
+    \func <=-dec (d k : Nat) (p : d <= k) : Or (d < k) (d = k) => \case LinearOrder.trichotomy d k \with {
+      | less d<k => inl d<k
+      | equals d=k => inr d=k
+      | greater d>k => absurd (<-irreflexive (d>k <∘l p))
+    }
+  }
+
+-- coprimality of moduli base: gcd(suc(p*c), suc(q*c)) = 1 when p,q distinct,
+-- 1<=p,q<=suc n, and factorial(suc n) | c.
+-- We prove it for q < p (the file uses symmetry to reduce both orders).
+\lemma moduli-coprime-ord {p q c fn : Nat}
+  (q<p : q < p) (p<=fn : p <= fn) (fn|c : LDiv (factorial fn) c) (mc : NatEuclidean.gcd (suc (p Nat.* c)) c = 1)
+  : NatEuclidean.gcd (suc (p Nat.* c)) (suc (q Nat.* c)) = 1
+  => \let
+       | mp : Nat => suc (p Nat.* c)
+       | mq : Nat => suc (q Nat.* c)
+       | G : GCD mp mq (NatEuclidean.gcd mp mq) => NatEuclidean.gcd-isGCD mp mq
+       | g : Nat => NatEuclidean.gcd mp mq
+       -- g | mp - mq = (p-q)*c
+       | diff : mp = mq Nat.+ (p -' q) Nat.* c =>
+           inv (aux p q c (<=-less q<p))
+       | g/=0 : g /= 0 => \lam g=0 =>
+           \have d : LDiv 0 mp => transport (\lam w => LDiv w mp) g=0 G.gcd|val1
+           \in suc/=0 (inv d.inv-right *> NatSemiring.zro_*-left {d.inv})
+       | g|diff : LDiv g (c Nat.* (p -' q)) =>
+           transport (LDiv g) (NatSemiring.*-comm {p -' q} {c}) (summand-div g/=0 G.gcd|val1 G.gcd|val2 diff)
+       -- gcd(g,c)=1 since g|mp and gcd(mp,c)=1
+       | gc : NatEuclidean.gcd g c = 1 => gcd-divisor-coprime G.gcd|val1 mc
+       -- so g | (p-q)
+       | g|pq : LDiv g (p -' q) => nat_gcd_*_div g|diff gc
+       -- (p-q) | fn | c  ==>  g | c
+       | pq>=1 : 1 <= p -' q => sub-pos q<p
+       | pq<=fn : p -' q <= fn => NatSemiring.<=-transitive (-'<=id) p<=fn
+       | pq|fn : LDiv (p -' q) (factorial fn) => div-factorial pq>=1 pq<=fn
+       | g|c : LDiv g c => LDiv.trans g|pq (LDiv.trans pq|fn fn|c)
+       -- g | g and g | c ==> g | gcd(g,c)=1
+       | GC : GCD g c 1 => transport (GCD g c) gc (NatEuclidean.gcd-isGCD g c)
+       | g|1 : LDiv g 1 => GC.gcd-univ g LDiv.id-div g|c
+     \in natAssociates-areEqual g|1 (LDiv.make _ NatSemiring.ide-left)
+  \where {
+    -- suc (q*c) + (p-q)*c  ... arithmetic: q*c + (p-q)*c = p*c when q<=p
+    \lemma aux (p q c : Nat) (q<=p : q <= p)
+      : suc (q Nat.* c) Nat.+ (p -' q) Nat.* c = suc (p Nat.* c)
+      => NatSemiring.+-comm {suc (q Nat.* c)} {(p -' q) Nat.* c} *>
+         pmap suc (inv NatSemiring.rdistr *> pmap (\lam w => w Nat.* c)
+           (NatSemiring.+-comm {p -' q} {q} *> <=_exists q<=p))
+    \lemma sub-pos {q p : Nat} (q<p : q < p) : 1 <= p -' q \elim q, p
+      | 0, suc p => suc<=suc zero<=_
+      | suc q, suc p => sub-pos (NatSemiring.unsuc< q<p)
+    -- if g | x and g | y and x = y + z then g | z   (needs g /= 0)
+    \func summand-div {g x y z : Nat} (g/=0 : g /= 0) (g|x : LDiv g x) (g|y : LDiv g y)
+                       (e : x = y Nat.+ z) : LDiv g z
+      => NatEuclidean.summandDiv {g|y.inv} {z} {g|x.inv} {g} g/=0
+           (pmap (\lam w => w Nat.+ z) g|y.inv-right *> inv e *> inv g|x.inv-right)
+  }
+
+-- factorial (suc n) | cval  (cval = factorial(suc n) * suc M)
+\func fac|cval (n : Nat) (a : Array Nat (suc n)) : LDiv (factorial (suc n)) (cval n a)
+  => LDiv.factor-left {NatSemiring} {factorial (suc n)} {factorial (suc n)} {suc (arrMax a)} LDiv.id-div
+
+-- gcd(m_i, c) = 1
+\func md-coprime-c (n : Nat) (a : Array Nat (suc n)) (i : Fin (suc n))
+  : NatEuclidean.gcd (md n a i) (cval n a) = 1
+  => gcd-suc-ic-c (suc i) (cval n a)
+
+-- coefficient suc i <= suc n
+\lemma coef-bound {n : Nat} (i : Fin (suc n)) : suc i <= suc n => suc<=suc (<_suc_<= (fin_< i))
+
+-- symmetric pairwise coprimality of the moduli, over Nat
+\lemma md-pairwise (n : Nat) (a : Array Nat (suc n)) (i j : Fin (suc n)) (i/=j : i /= j)
+  : NatEuclidean.gcd (md n a i) (md n a j) = 1
+  => \case LinearOrder.trichotomy {NatSemiring} (suc i) (suc j) \with {
+    | less i<j =>
+        nat_gcd-comm {md n a i} {md n a j} *> moduli-coprime-ord {suc j} {suc i} {cval n a} {suc n} i<j (coef-bound j) (fac|cval n a) (md-coprime-c n a j)
+    | equals si=sj => absurd (i/=j (fin-inj (pmap pred si=sj)))
+    | greater j<i =>
+        moduli-coprime-ord {suc i} {suc j} {cval n a} {suc n} j<i (coef-bound i) (fac|cval n a) (md-coprime-c n a i)
+  }
+  \where {
+    \lemma fin-inj {n : Nat} {i j : Fin n} (p : (i : Nat) = j) : i = j => fin_nat-inj p
+  }
+
+-- 1 <= factorial k
+\lemma fac>=1 (k : Nat) : 1 <= factorial k \elim k
+  | 0 => <=-refl
+  | suc k => le-mul-pos (fac>=1 k)
+  \where {
+    -- 1 <= f  ==>  1 <= suc k * f
+    \lemma le-mul-pos {k f : Nat} (f>=1 : 1 <= f) : 1 <= suc k Nat.* f
+      => f>=1 <=∘ le-factor
+    -- f <= suc k * f
+    \lemma le-factor {k f : Nat} : f <= suc k Nat.* f
+      => transport (f <=) (NatSemiring.*-comm {f} {suc k}) (le-mul-id-right)
+    -- f <= f * suc k
+    \lemma le-mul-id-right {f k : Nat} : f <= f Nat.* suc k \elim k
+      | 0 => transport (f <=) (inv (NatSemiring.ide-right {f})) <=-refl
+      | suc k => le-mul-id-right <=∘ NatSemiring.<=_+ {f Nat.* suc k} {f Nat.* suc k} {0} {f} <=-refl zero<=_
+  }
+
+-- a_i < m_i
+\lemma a<md (n : Nat) (a : Array Nat (suc n)) (i : Fin (suc n)) : a i < md n a i
+  => \let
+       | aM : a i <= arrMax a => arrMax-bound a i
+       -- c = factorial(suc n) * suc M >= 1 * suc M = suc M > M >= a i
+       | sM<=c : suc (arrMax a) <= cval n a =>
+           transport (`<= cval n a) (NatSemiring.ide-left {suc (arrMax a)})
+             (mul-mono-right {factorial (suc n)} {suc (arrMax a)} (fac>=1 (suc n)))
+       | a<c : a i < cval n a => suc_<=_< (suc<=suc aM <=∘ sM<=c)
+       -- c <= suc i * c
+       | c<=ic : cval n a <= suc i Nat.* cval n a => fac>=1.le-factor
+       -- a i < suc i * c
+       | a<ic : a i < suc i Nat.* cval n a => a<c <∘l c<=ic
+     \in suc_<=_< (suc<=suc (<=-less a<ic))
+  \where {
+    -- 1 <= f  ==>  m <= f * m
+    \lemma mul-mono-right {f m : Nat} (f>=1 : 1 <= f) : 1 Nat.* m <= f Nat.* m
+      => <=_* f>=1 <=-refl
+  }
+
+-- ====================================================================
+-- CRT over the integers, built from Bezout (IntDomain : EuclideanDomain
+-- which extends BezoutDomain).  arend-lib already provides `chinese`.
+-- ====================================================================
+
+-- product of all the moduli, as a Nat
+\func modProd (n : Nat) (a : Array Nat (suc n)) : Nat
+  => BigProd {NatSemiring} (\new Array Nat (suc n) (\lam i => md n a i))
+
+-- each modulus divides the product
+\func md|modProd (n : Nat) (a : Array Nat (suc n)) (i : Fin (suc n))
+  : LDiv {NatSemiring} (md n a i) (modProd n a)
+  => NatSemiring.LDiv_BigProd {\new Array Nat (suc n) (\lam i => md n a i)} i
+
+-- 1 <= product (each modulus is suc _, hence >= 1)
+\lemma modProd>=1 (n : Nat) (a : Array Nat (suc n)) : 1 <= modProd n a
+  => prod>=1 (\new Array Nat (suc n) (\lam i => md n a i)) (\lam i => suc<=suc zero<=_)
+  \where {
+    \lemma prod>=1 {k : Nat} (l : Array Nat k) (lp : \Pi (j : Fin k) -> 1 <= l j) : 1 <= BigProd {NatSemiring} l \elim k, l
+      | 0, nil => <=-refl
+      | suc k, x :: l =>
+        \have | h : 1 Nat.* 1 <= x Nat.* BigProd {NatSemiring} l => <=_* (lp 0) (prod>=1 l (\lam j => lp (suc j)))
+        \in transport (`<= _) (NatSemiring.ide-left {1}) h
+  }
+
+-- ====================================================================
+-- Constructive CRT over Int via the Euclidean (explicit) Bezout.
+-- IntEuclidean : EuclideanRingData gives non-truncated bezout/gcd, so the
+-- whole construction stays computational (no TruncP to strip).
+-- ====================================================================
+
+-- explicit Bezout coefficients for two coprime Nat-moduli, over Int
+\func bezout-one (mi mj : Nat) (cop : NatEuclidean.gcd mi mj = 1)
+  : \Sigma (s : Int) (t : Int) (s * pos mi + t * pos mj = 1)
+  => \let
+       | bz : \Sigma Int Int => IntEuclidean.bezout (pos mi) (pos mj)
+       | id1 : bz.1 * pos mi + bz.2 * pos mj = IntEuclidean.gcd (pos mi) (pos mj)
+         => IntEuclidean.bezoutIdentity (pos mi) (pos mj)
+       | g=1 : IntEuclidean.gcd (pos mi) (pos mj) = 1
+         => int_gcd_pos *> pmap pos cop
+     \in (bz.1, bz.2, id1 *> g=1)
+
+-- combine two congruences with an explicit Bezout identity (cf. chinese2)
+\func crt-pair (a1 a2 d1 d2 s t : Int) (bz : s * d1 + t * d2 = 1)
+  : \Sigma (r : Int) (LDiv {IntRing} d1 (r - a1)) (LDiv {IntRing} d2 (r - a2))
+  => \let
+       | r : Int => a1 * (t * d2) + a2 * (s * d1)
+     \in (r,
+          LDiv.make ((a2 - a1) * s) equation,
+          LDiv.make ((a1 - a2) * t) equation)
+
+-- fold the array into one integer congruent to a_j mod md_j for every j,
+-- maintaining the invariant via the running product of the moduli (kept as a
+-- Nat, so all Bezout calls are the constructive bezout-one).
+\func crt-fold (n : Nat) (a : Array Nat (suc n))
+  : \Sigma (r : Int) (\Pi (i : Fin (suc n)) -> LDiv {IntRing} (pos (md n a i)) (r - pos (a i)))
+  => go (suc n) (\new Array Nat (suc n) (\lam i => md n a i)) (\lam i j i/=j => md-pairwise n a i j i/=j) {a}
+  \where {
+    -- generic fold over an array of moduli that are pairwise coprime (Nat)
+    \func go (k : Nat) (m : Array Nat k) (cop : \Pi (i j : Fin k) -> i /= j -> NatEuclidean.gcd (m i) (m j) = 1)
+             {v : Array Nat k}
+      : \Sigma (r : Int) (\Pi (i : Fin k) -> LDiv {IntRing} (pos (m i)) (r - pos (v i))) \elim k, m, v
+      | 0, nil, nil => (0, \case __)
+      | suc k, x :: m, w :: v =>
+        \let
+          | rec : \Sigma (r : Int) (\Pi (i : Fin k) -> LDiv {IntRing} (pos (m i)) (r - pos (v i)))
+            => go k m (\lam i j i/=j => cop (suc i) (suc j) (fsuc/= i/=j))
+          -- product of the tail moduli, as a Nat
+          | Pn : Nat => BigProd {NatSemiring} m
+          -- head coprime to the product of the tail moduli (over Nat)
+          | cohead : NatEuclidean.gcd x Pn = 1
+            => nat-coprime-prod (\lam i => cop 0 (suc i) (\case __))
+          | bz : \Sigma (s : Int) (t : Int) (s * pos x + t * pos Pn = 1)
+            => bezout-one x Pn cohead
+          | cp : \Sigma (r : Int) (LDiv {IntRing} (pos x) (r - pos w)) (LDiv {IntRing} (pos Pn) (r - rec.1))
+            => crt-pair (pos w) rec.1 (pos x) (pos Pn) bz.1 bz.2 bz.3
+        \in (cp.1, \case \elim __ \with {
+          | 0 => cp.2
+          | suc i => transport (LDiv {IntRing} (pos (m i))) equation
+              (IntRing.LDiv_+
+                  (LDiv.trans (ldiv_nat_int (NatSemiring.LDiv_BigProd {m} i)) cp.3)
+                  (rec.2 i))
+        })
+    -- gcd(x, prod m) = 1 from pairwise gcd(x, m i) = 1
+    \func nat-coprime-prod {k x : Nat} {m : Array Nat k} (cop : \Pi (i : Fin k) -> NatEuclidean.gcd x (m i) = 1)
+      : NatEuclidean.gcd x (BigProd {NatSemiring} m) = 1
+      => nat_int-gcd-back $
+         transport (IsCoprime {IntDomain} (pos x)) (pos_BigProd m) $
+         IntDomain.IsCoprime_BigProd-right {pos x} {\new Array Int k (\lam i => pos (m i))}
+           (\lam i => int-coprime-pair (cop i))
+    \func int-coprime-pair {mi mj : Nat} (cop : NatEuclidean.gcd mi mj = 1)
+      : IsCoprime {IntDomain} (pos mi) (pos mj)
+      => IsCoprime.<=gcd $ gcd_nat_int $
+           transport (GCD mi mj __) cop (NatEuclidean.gcd-isGCD mi mj)
+    -- pos is a product homomorphism on arrays
+    \func pos_BigProd {k : Nat} (m : Array Nat k)
+      : BigProd {IntDomain} (\new Array Int k (\lam i => pos (m i))) = pos (BigProd {NatSemiring} m) \elim k, m
+      | 0, nil => idp
+      | suc k, x :: m => pmap (pos x *) (pos_BigProd m)
+    -- IsCoprime (pos x) (pos P)  ==>  NatEuclidean.gcd x P = 1
+    \func nat_int-gcd-back {x P : Nat} (c : IsCoprime {IntDomain} (pos x) (pos P))
+      : NatEuclidean.gcd x P = 1
+      => \let | gN : GCD x P (iabs (1 : Int)) => gcd_int_nat (IsCoprime.=>gcd c)
+         \in nat_gcd-isUnique (NatEuclidean.gcd-isGCD x P) gN
+  }
+
+-- a Nat solution congruent to r modulo every modulus
+\func lift-nonneg (n : Nat) (a : Array Nat (suc n)) (r : Int)
+  (g : \Pi (i : Fin (suc n)) -> LDiv {IntRing} (pos (md n a i)) (r - pos (a i)))
+  : \Sigma (b : Nat) (\Pi (i : Fin (suc n)) -> LDiv {IntRing} (pos (md n a i)) (pos b - pos (a i)))
+  => \let
+       | P : Nat => modProd n a
+       | shift : Nat => iabs r Nat.* P
+       | be : \Sigma (b : Nat) (pos b = r + pos shift) => nonneg r P (modProd>=1 n a)
+       | b : Nat => be.1
+       -- pos b - pos a_i = (r - pos a_i) + pos shift
+       | reassoc (i : Fin (suc n)) : pos b - pos (a i) = (r - pos (a i)) + pos shift =>
+           pmap (`- pos (a i)) be.2 *>
+           Ring.+-assoc {IntRing} {r} {pos shift} {negative (pos (a i))} *>
+           pmap (r +) (IntRing.+-comm {pos shift} {negative (pos (a i))}) *>
+           inv (Ring.+-assoc {IntRing} {r} {negative (pos (a i))} {pos shift})
+       -- md_i | pos shift  (md_i | P | shift, over Nat then lifted)
+       | md|shift (i : Fin (suc n)) : LDiv {IntRing} (pos (md n a i)) (pos shift) =>
+           ldiv_nat_int (LDiv.trans (md|modProd n a i)
+             (LDiv.factor-right {NatSemiring} {P} {iabs r} {P} LDiv.id-div))
+       | divs (i : Fin (suc n)) : LDiv {IntRing} (pos (md n a i)) (pos b - pos (a i)) =>
+           transport (LDiv {IntRing} (pos (md n a i))) (inv (reassoc i))
+             (IntRing.LDiv_+ (g i) (md|shift i))
+     \in (b, divs)
+  \where {
+    -- a Nat b with pos b = r + pos (iabs r * P), given 1 <= P
+    \func nonneg (r : Int) (P : Nat) (P>=1 : 1 <= P) : \Sigma (b : Nat) (pos b = r + pos (iabs r Nat.* P)) \elim r
+      | pos k => (k Nat.+ k Nat.* P, idp)
+      | neg (suc k) =>
+        \have | kP>=k : suc k <= suc k Nat.* P => le-mul P>=1
+              | eq : neg (suc k) + pos (suc k Nat.* P) = suc k Nat.* P Nat.- suc k => idp
+        \in (suc k Nat.* P -' suc k,
+             -'=- kP>=k *> inv eq)
+      \where {
+        -- suc k * 1 <= suc k * P
+        \lemma le-mul {k P : Nat} (P>=1 : 1 <= P) : suc k <= suc k Nat.* P
+          => transport (`<= _) (NatSemiring.ide-right {suc k}) (<=_* (<=-refl {_} {suc k}) P>=1)
+      }
+  }
+
+\func godel-beta-exists (n : Nat) (a : Array Nat (suc n))
+  : \Sigma (b : Nat) (c : Nat) (\Pi (i : Fin (suc n)) -> beta b c i = a i) =>
+    \let
+      | cr : \Sigma (r : Int) (\Pi (i : Fin (suc n)) -> LDiv {IntRing} (pos (md n a i)) (r - pos (a i)))
+        => crt-fold n a
+      | ln : \Sigma (b : Nat) (\Pi (i : Fin (suc n)) -> LDiv {IntRing} (pos (md n a i)) (pos b - pos (a i)))
+        => lift-nonneg n a cr.1 cr.2
+      | b : Nat => ln.1
+      | c : Nat => cval n a
+      | eqi (i : Fin (suc n)) : beta b c i = a i =>
+          bridge {md n a i} {b} {a i} (a<md n a i) (ln.2 i)
+    \in (b, c, eqi)

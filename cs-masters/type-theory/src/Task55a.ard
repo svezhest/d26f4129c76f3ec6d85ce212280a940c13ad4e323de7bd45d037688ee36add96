@@ -1,0 +1,55 @@
+-- ДЗ5, задача 5a.
+-- ASSUMED STATEMENT (взаимоисключение чётности и нечётности + следствия):
+--   Используя IsEven/IsOdd из задачи 4, доказать:
+--   (a) ни одно число не является одновременно чётным и нечётным:
+--          IsEven n -> IsOdd n -> Empty;
+--   (b) удвоение всегда чётно:  IsEven (n + n);
+--   (c) чётность разрешима:  Decide (IsEven n)  (где Decide A = yes A | no (A -> Empty)),
+--       что вместе с (a) даёт «n чётно тогда и только тогда, когда n не нечётно».
+
+\import Prelude
+\import Paths
+\import Task54 (IsEven, even-zero, even-step, IsOdd, odd-one, odd-step,
+                Empty, absurd, Or, inl, inr, even-or-odd)
+\open Nat (+)
+
+\data Decide (A : \Type) | yes A | no (A -> Empty)
+
+-- (a) Чётное не может быть нечётным.  Индукция шагом 2 по обоим доказательствам.
+\func not-even-odd {n : Nat} (e : IsEven n) (o : IsOdd n) : Empty \elim n, e, o
+  | suc (suc n), even-step e, odd-step o => not-even-odd e o
+-- Замечание: для n = 0 нет конструктора IsOdd, для n = 1 нет конструктора IsEven,
+-- поэтому Arend принимает оставшиеся случаи как невозможные (покрытие полно).
+
+-- Симметрично: нечётное не может быть чётным.
+\func not-odd-even {n : Nat} (o : IsOdd n) (e : IsEven n) : Empty => not-even-odd e o
+
+-- (b) n + n всегда чётно.
+\func double-even (n : Nat) : IsEven (n + n) \elim n
+  | 0 => even-zero
+  | suc n => transport IsEven (inv (suc-plus-suc n)) (even-step (double-even n))
+  \where
+    -- suc n + suc n = suc (suc (n + n)).
+    \func suc-plus-suc (n : Nat) : suc n + suc n = suc (suc (n + n)) =>
+      pmap suc (suc-plus n n)
+    \func suc-plus (a b : Nat) : suc a + b = suc (a + b) \elim b
+      | 0 => idp
+      | suc b => pmap suc (suc-plus a b)
+
+-- (c) Разрешимость чётности — прямо из even-or-odd и (a).
+\func dec-even (n : Nat) : Decide (IsEven n) => \case even-or-odd n \with {
+  | inl e => yes e
+  | inr o => no (\lam e => not-even-odd e o)
+}
+
+-- Следствие: «не нечётно => чётно» (обратное к (a)), через разрешимость.
+\func not-odd-to-even {n : Nat} (no-odd : IsOdd n -> Empty) : IsEven n =>
+  \case even-or-odd n \with {
+    | inl e => e
+    | inr o => absurd (no-odd o)
+  }
+
+-- Проверки:
+\func ex-double-3 : IsEven (3 + 3) => double-even 3
+\func ex-dec-6 : Decide (IsEven 6) => dec-even 6   -- yes ...
+\func ex-dec-5 : Decide (IsEven 5) => dec-even 5   -- no ...

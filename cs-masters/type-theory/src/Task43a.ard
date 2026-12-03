@@ -1,0 +1,7 @@
+\import Arith.Nat
+\import Arith.Prime
+\import Algebra.Monoid.Prime
+
+\lemma prime-3 : Prime {NatSemiring} 3 => isPrime=>prime idp
+
+\lemma prime-11 : Prime {NatSemiring} 11 => isPrime=>prime idp

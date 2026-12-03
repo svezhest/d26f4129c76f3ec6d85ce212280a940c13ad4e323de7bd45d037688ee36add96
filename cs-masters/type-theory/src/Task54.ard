@@ -1,0 +1,68 @@
+-- ДЗ5, задача 4.
+-- ASSUMED STATEMENT (предикат чётности IsEven и его свойства):
+--   Определить IsEven : Nat -> \Type индуктивно и доказать:
+--   (a) характеризацию через существование:  IsEven n  <->  \Sigma (k : Nat) (n = 2 * k);
+--   (b) что любое натуральное число либо чётно, либо нечётно (IsEven n) `Or` (IsOdd n),
+--       т.е. чётность разрешима;
+--   (c) сумма двух чётных чисел чётна.
+
+\import Prelude
+\import Paths
+\open Nat (+, *)
+
+\data Empty
+\func absurd {A : \Type} (e : Empty) : A
+
+\data Or (A B : \Type) | inl A | inr B
+
+-- Индуктивный предикат чётности: 0 чётно; если n чётно, то n+2 чётно.
+\data IsEven (n : Nat) \with
+  | 0 => even-zero
+  | suc (suc n) => even-step (IsEven n)
+
+-- Нечётность: 1 нечётно; n+2 нечётно, если n нечётно.
+\data IsOdd (n : Nat) \with
+  | 1 => odd-one
+  | suc (suc n) => odd-step (IsOdd n)
+
+-- (b) Любое n либо чётно, либо нечётно.  Полная индукция шагом 2.
+\func even-or-odd (n : Nat) : Or (IsEven n) (IsOdd n) \elim n
+  | 0 => inl even-zero
+  | 1 => inr odd-one
+  | suc (suc n) => \case even-or-odd n \with {
+    | inl e => inl (even-step e)
+    | inr o => inr (odd-step o)
+  }
+
+-- (a, =>) IsEven n -> \Sigma (k : Nat) (n = 2 * k).
+\func even-to-exists {n : Nat} (e : IsEven n) : \Sigma (k : Nat) (n = 2 * k) \elim n, e
+  | 0, even-zero => (0, idp)
+  | suc (suc n), even-step e =>
+    \let r => even-to-exists e
+    \in (suc r.1, pmap (\lam t => suc (suc t)) r.2 *> inv (two-mul-suc r.1))
+  \where
+    -- 2 * suc k = suc (suc (2 * k)).
+    \func two-mul-suc (k : Nat) : 2 * suc k = suc (suc (2 * k)) => idp
+
+-- (a, <=) \Sigma (k : Nat) (n = 2 * k) -> IsEven n.
+\func exists-to-even {n : Nat} (s : \Sigma (k : Nat) (n = 2 * k)) : IsEven n =>
+  transport IsEven (inv s.2) (two-k-even s.1)
+  \where
+    \func two-k-even (k : Nat) : IsEven (2 * k) \elim k
+      | 0 => even-zero
+      | suc k => even-step (two-k-even k)
+
+-- (c) Сумма двух чётных чисел чётна.  Индукция по доказательству чётности a.
+\func ss-plus (a b : Nat) : suc (suc a) + b = suc (suc (a + b)) \elim b
+  | 0 => idp
+  | suc b => pmap suc (ss-plus a b)
+
+\func even-plus {a b : Nat} (ea : IsEven a) (eb : IsEven b) : IsEven (a + b) \elim a, ea
+  | 0, even-zero => eb
+  | suc (suc a), even-step ea =>
+    transport IsEven (inv (ss-plus a b)) (even-step (even-plus ea eb))
+
+-- Проверки:
+\func ex-4-even : IsEven 4 => even-step (even-step even-zero)
+\func ex-4-exists : \Sigma (k : Nat) (4 = 2 * k) => even-to-exists ex-4-even   -- k = 2
+\func ex-7-odd : IsOdd 7 => odd-step (odd-step (odd-step odd-one))

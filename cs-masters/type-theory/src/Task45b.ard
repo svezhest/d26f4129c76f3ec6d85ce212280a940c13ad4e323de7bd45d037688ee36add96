@@ -1,0 +1,42 @@
+-- Task 4.5.b: GCD using Euclid's algorithm (subtraction-based)
+\import Prelude
+\import Paths
+
+-- Custom subtraction (monus: a - b = 0 if a < b)
+\func sub (a b : Nat) : Nat \elim a, b
+  | 0, _ => 0
+  | suc a, 0 => suc a
+  | suc a, suc b => sub a b
+
+-- GCD a b x: x is the GCD of a and b
+-- Using subtraction-based Euclid algorithm.
+--
+-- IMPORTANT (fixed fake): the original definition had the clause
+--     | a, _, _ => gcd-equal
+-- which made GCD a b x inhabited for ARBITRARY x (gcd-equal : GCD a b x for all
+-- a b x), so the relation was trivially true and the "examples" proved nothing
+-- (one could prove GCD 6 4 999). Arend's `\data ... \with` does NOT read repeated
+-- pattern variables as equality constraints (it just shadows them, hence the
+-- "Duplicate name" warnings), so pinning the result index by reusing `a`/`b`
+-- does not work either. The robust fix: make GCD a plain (non-`\with`) \data and
+-- have each constructor carry the equality proof that PINS the result index x.
+\data GCD (a b x : Nat)
+  | gcd-equal  (a = b) (b = x)                                   -- equal numbers: a = b, result x = b
+  | gcd-zero-b (a = 0) (b = x)                                   -- gcd 0 b = b
+  | gcd-zero-a (b = 0) (a = x)                                   -- gcd a 0 = a
+  | gcd-step-l (GCD (sub a b) b x)                               -- a >= b: replace a by a-b
+  | gcd-step-r (GCD a (sub b a) x)                               -- b >  a: replace b by b-a
+
+-- Example: GCD(6, 4, 2)
+-- GCD(6,4,2) -> [6-4=2] GCD(2,4,2) -> [4-2=2] GCD(2,2,2): equal, result 2. idp/idp.
+\func gcd-6-4 : GCD 6 4 2 =>
+  gcd-step-l (
+    gcd-step-r (gcd-equal idp idp)
+  )
+
+-- Example: GCD(8, 12, 4)
+-- GCD(8,12,4) -> [12-8=4] GCD(8,4,4) -> [8-4=4] GCD(4,4,4): equal, result 4. idp/idp.
+\func gcd-8-12 : GCD 8 12 4 =>
+  gcd-step-r (
+    gcd-step-l (gcd-equal idp idp)
+  )
